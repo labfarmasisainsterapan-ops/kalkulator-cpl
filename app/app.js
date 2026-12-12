@@ -2668,4 +2668,195 @@ window.addEventListener('hashchange',()=>{const id=xActive();if(id)setTimeout(()
 setTimeout(()=>{const id=xActive();if(id)xRenderPage(id)},80);
 {const s=document.createElement('style');s.textContent='.xt textarea{width:100%}.xt td textarea{min-width:14em;font-size:13px}.xt .figs{margin-bottom:8px}.xt ul{margin:8px 0 12px 1.2em;padding:0}.xt li{margin:3px 0}.xt td select{min-width:8em}.xt td.n small{opacity:.7}';document.head.append(s)}
 
+
+/* ===================== Blueprint penilaian & Aturan prodi (v3.1) =====================
+ * Disisipkan oleh build.py ke dalam blok app.js (memakai st, R, lib, calc, xSave, dll.).
+ * Tidak mengubah rumus: hanya membaca bobot yang sudah dihitung (R) dan data Sub-CPMK.
+ * Format dokumen mengikuti template "BLUEPRINT PENILAIAN MATA KULIAH" Prodi Farmasi UFDK.
+ */
+const AP_KEY='kalkcpl_prodi';
+const apNum=v=>{if(v===''||v==null)return null;const n=+String(v).replace(',','.');return isFinite(n)?n:null};
+function apNorm(o){o=o&&typeof o==='object'?o:{};
+  return{app:'kalkulator-cpl-aturan-prodi',versi:1,nama:String(o.nama||''),sk:String(o.sk||''),tgl:String(o.tgl||''),timKur:String(o.timKur||''),
+    amb:apNum(o.amb),pct:apNum(o.pct),
+    larang:(Array.isArray(o.larang)?o.larang:String(o.larang||'').split(/[,;\n]/)).map(s=>String(s).trim()).filter(Boolean),
+    rentang:(Array.isArray(o.rentang)?o.rentang:[]).map(r=>({jenis:['teori','praktikum','semua'].includes(r&&r.jenis)?r.jenis:'semua',komp:String((r&&r.komp)||'').trim(),min:apNum(r&&r.min),max:apNum(r&&r.max)})),
+    level:o.level!==false}}
+function apGet(){try{const t=KStore.getItem(AP_KEY);return t?apNorm(JSON.parse(t)):null}catch(e){return null}}
+function apPut(o){try{if(o)KStore.setItem(AP_KEY,JSON.stringify(apNorm(o)));else KStore.removeItem(AP_KEY);return true}catch(e){toast('Aturan prodi gagal disimpan: '+(e.message||e));return false}}
+
+/* ---------- Data blueprint ---------- */
+const BP_JEN=s=>(String(s||'').toUpperCase().match(/[CPA]\s*[1-6]/g)||[]).map(x=>x.replace(/\s+/g,''));
+const bpRanah=j=>{const c=BP_JEN(j).map(x=>x[0]);return[c.includes('C')&&'K',c.includes('P')&&'S',c.includes('A')&&'A'].filter(Boolean).join(', ')};
+const bpLevel=j=>BP_JEN(j).join(', ');
+const BP_BENTUK={'mcq':'Soal pilihan ganda (MCQ)','mcq kasus':'Soal pilihan ganda berbasis kasus','essay':'Soal uraian (essay)','uraian':'Soal uraian (essay)','esai':'Soal uraian (essay)'};
+function bpTitle(s){return String(s||'').toLowerCase().replace(/(^|\s)\S/g,m=>m.toUpperCase())}
+function bpProdi(){const k=(st.rps||{}).kopProdi;return k?bpTitle(k):('Program Studi '+(st.id.prodi||'')).trim()}
+function bpInstrDef(sub,komp){const rp=st.rps||{};
+  if(/^(UTS|UAS)$/.test(komp)){const b=(rp.bentukSoal||{})[sub+'|'+komp.toLowerCase()];return b?(BP_BENTUK[String(b).trim().toLowerCase()]||b):''}
+  if(komp==='UAP')return'Ujian keterampilan per stasiun (rubrik/daftar tilik)';
+  const re=new RegExp(komp.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i');const out=[];
+  for(const w of rp.weeks||[]){if(w.sub!==sub)continue;for(let l of String(w.bentuk||'').split(/\r?\n/)){l=l.trim();if(!l||!re.test(l)||/tanpa bobot|tidak dinilai|formatif/i.test(l))continue;l=l.split(';')[0].trim();if(!out.includes(l))out.push(l)}}
+  let s=out.join('; ');if(s.length>180)s=s.slice(0,177)+'…';return s}
+function bpRows(){const out=[];const ov=((st.bp||{}).ov)||{};
+  for(const r of (R&&R.rows)||[]){const S=xSubInfo(r.kode);const parts=[];
+    (r.comps||[]).forEach(c=>{if(c.tot>0)parts.push([c.nama,c.tot])});
+    if(R.prak){if(r.uj>0)parts.push(['UAP',r.uj])}else{if(r.uts>0)parts.push(['UTS',r.uts]);if(r.uas>0)parts.push(['UAS',r.uas])}
+    parts.forEach(([k,b],i)=>{const key=r.kode+'|'+k;const o=ov[key]||{};
+      out.push({key,first:i===0,cpl:S.cpl,cpmk:S.cpmk,sub:r.kode,uraian:S.uraian,ranah:bpRanah(S.jenjang),level:bpLevel(S.jenjang),
+        teknik:o.teknik!=null&&o.teknik!==''?o.teknik:k,instr:o.instr!=null&&o.instr!==''?o.instr:bpInstrDef(r.kode,k),instrAuto:!(o.instr),komp:k,bobot:b})})}
+  return out}
+function bpKomp(S,RR){const T=RR.totals||{};const o=(S.proses||[]).map((p,i)=>({nama:p.nama,b:(T.comps||[])[i]||0}));
+  if(RR.prak)o.push({nama:'UAP',b:T.uj||0});else{o.push({nama:'UTS',b:T.uts||0});o.push({nama:'UAS',b:T.uas||0})}return o}
+const bpSum=rows=>Math.round(rows.reduce((a,r)=>a+r.bobot,0)*100)/100;
+
+/* ---------- Pemeriksaan ---------- */
+function apCheck(S,RR,A){const out=[];if(!A)return out;const prak=!!RR.prak,jenis=prak?'praktikum':'teori';
+  if(A.amb!=null&&+S.amb!==A.amb)out.push({lvl:'warn',fix:'amb',msg:`Nilai minimal ketercapaian di mata kuliah ini ${fmt(+S.amb)}, aturan prodi ${fmt(A.amb)}.`});
+  if(A.pct!=null&&+S.pct!==A.pct)out.push({lvl:'warn',fix:'pct',msg:`Persentase mahasiswa yang harus mencapai batas di mata kuliah ini ${fmt(+S.pct)}%, aturan prodi ${fmt(A.pct)}%.`});
+  const all=bpKomp(S,RR);
+  for(const c of all){const hit=A.larang.find(x=>c.nama.toLowerCase().includes(x.toLowerCase()));if(hit&&c.b>0)out.push({lvl:'bad',msg:`Komponen "${c.nama}" diberi bobot ${fmt(c.b,1)}%, padahal aturan prodi menetapkan "${hit}" bukan komponen nilai.`})}
+  for(const r of A.rentang){if(!r.komp||(r.jenis!=='semua'&&r.jenis!==jenis)||(r.min==null&&r.max==null))continue;
+    const b=Math.round(all.filter(c=>c.nama.toLowerCase()===r.komp.toLowerCase()).reduce((a,c)=>a+c.b,0)*100)/100;
+    if((r.min!=null&&b<r.min-1e-9)||(r.max!=null&&b>r.max+1e-9))out.push({lvl:'warn',msg:`Bobot ${r.komp} ${fmt(b,1)}% di luar rentang aturan prodi untuk mata kuliah ${jenis} (${r.min!=null?fmt(r.min):'–'} sampai ${r.max!=null?fmt(r.max):'–'}%).`})}
+  if(A.level){const miss=(S.subs||[]).filter(s=>!BP_JEN(s.jenjang).length).map(s=>s.kode);if(miss.length)out.push({lvl:'warn',msg:`Level ranah (C/P/A) belum diisi untuk ${miss.join(', ')} (halaman CPMK dan Sub-CPMK).`})}
+  return out}
+function bpCheck(){const out=[];const rows=bpRows();const A=apGet();
+  if(!rows.length){out.push({lvl:'bad',msg:'Belum ada bobot penilaian. Lengkapi halaman Komponen penilaian.'});return out}
+  const s=bpSum(rows);if(Math.abs(s-100)>0.05)out.push({lvl:'warn',msg:`Total bobot ${fmt(s,1)}%, bukan 100%.`});
+  const noI=rows.filter(r=>!String(r.instr||'').trim()).map(r=>`${r.sub} (${r.komp})`);if(noI.length)out.push({lvl:'warn',msg:`Instrumen penilaian belum terisi: ${noI.join(', ')}.`});
+  if(!A){if(!(st.subs||[]).every(s=>BP_JEN(s.jenjang).length))out.push({lvl:'warn',msg:'Sebagian Sub-CPMK belum punya level ranah (C/P/A); kolom Ranah dan Level akan kosong.'})}
+  else out.push(...apCheck(st,R,A));
+  return out}
+const apLvl={bad:'<span class="bad">✕</span>',warn:'<span class="warn">!</span>',ok:'<span class="ok">✓</span>'};
+function apList(items,withFix){if(!items.length)return`<p class="ok">✓ Tidak ada masalah.</p>`;
+  return`<ul class="ap-list">${items.map(x=>`<li>${apLvl[x.lvl]} ${esc(x.msg)}${withFix&&x.fix?` <button type="button" class="ap-fix" data-fix="${x.fix}">Samakan dengan aturan prodi</button>`:''}</li>`).join('')}</ul>`}
+
+/* ---------- Dokumen ---------- */
+const BP_LEVTAB={head:['Ranah','Level 1','Level 2','Level 3','Level 4','Level 5','Level 6'],rows:[
+  [{v:'Kognitif (K)',b:1},'C1 (Mengingat)','C2 (Memahami)','C3 (Menerapkan)','C4 (Menganalisis)','C5 (Mengevaluasi)','C6 (Mencipta)'],
+  [{v:'Psikomotor (P)',b:1},'P1 (Imitasi)','P2 (Manipulasi)','P3 (Presisi)','P4 (Artikulasi)','P5 (Naturalisasi)','–'],
+  [{v:'Afektif (A)',b:1},'A1 (Menerima)','A2 (Menanggapi)','A3 (Menilai)','A4 (Mengorganisasi)','A5 (Karakterisasi)','–']]};
+function bpModel(){const rows=bpRows();if(!rows.length)throw new Error('belum ada bobot penilaian. Lengkapi halaman Komponen penilaian dulu.');
+  const A=apGet()||{};const bp=st.bp||{};const M=[];M.foot=`Blueprint penilaian ${st.id.mk||''}`;
+  M.push({t:'title',text:'BLUEPRINT PENILAIAN MATA KULIAH'});
+  M.push({t:'h',text:'1. IDENTITAS MATA KULIAH'});
+  M.push({t:'kv',rows:[['Nama Program Studi',bpProdi()],['Nama Mata Kuliah',st.id.mk||'–'],['Kode Mata Kuliah',st.id.kode||'–'],['Semester',st.id.smt||'–'],['SKS',st.id.sks||'–'],['Dosen Pengampu',xDos().length?xDos():['–']]]});
+  M.push({t:'h',text:'2. PEMETAAN PENILAIAN'});
+  const sum=bpSum(rows);
+  M.push({t:'table',head:['CPL','CPMK','Sub-CPMK','Ranah','Level','Instrumen Penilaian','Teknik Penilaian','Bobot (%)'],w:[6,6.5,30,6,7,21,10.5,7],al:['c','c','l','c','c','l','c','r'],font:8,
+    rows:[...rows.map(r=>[r.first?r.cpl||'–':'',r.first?r.cpmk||'–':'',r.first?`${r.sub}${r.uraian?': '+r.uraian:''}`:'',r.first?r.ranah||'–':'',r.first?r.level||'–':'',r.instr||'–',r.teknik,fmt(r.bobot,1)]),
+      [{v:'',s:'grp'},{v:'',s:'grp'},{v:'TOTAL',b:1,s:'grp'},{v:'',s:'grp'},{v:'',s:'grp'},{v:'',s:'grp'},{v:'',s:'grp'},{v:fmt(sum,1)+' %',b:1,s:'grp'}]]});
+  M.push({t:'note',text:'Ranah: K = Kognitif (Pengetahuan), S = Psikomotor (Keterampilan), A = Afektif (Sikap). Bobot adalah kontribusi terhadap nilai akhir mata kuliah, dari tabel rencana asesmen RPS.'});
+  const K=bpKomp(st,R).filter(c=>c.b>0);
+  M.push({t:'p',segs:[{t:'Komponen Penilaian',b:1}]});
+  M.push({t:'table',head:['No','Komponen penilaian','Bobot %'],w:[1,6,2],al:['c','l','r'],font:9,
+    rows:[...K.map((c,i)=>[String(i+1),c.nama==='UAP'?'UAP (Ujian Akhir Praktikum)':c.nama,fmt(c.b,1)]),[{v:'Total',b:1},'',{v:fmt(K.reduce((a,c)=>a+c.b,0),1)+'%',b:1}]]});
+  M.push({t:'h',text:'3. VALIDASI'});
+  const tk=(bp.timKur||A.timKur||'').trim(),tg=(bp.tgl||'').trim();
+  M.push({t:'table',head:['Disusun oleh','Diperiksa oleh','Disahkan oleh'],w:[1,1,1],al:['c','c','c'],font:10,rh:560,
+    rows:[[{v:'Dosen Pengampu',b:1},{v:'Tim Kurikulum',b:1},{v:'Ketua Prodi Farmasi',b:1}],['','',''],['','',''],
+      [xDos()[0]||'(..............................)',tk||'(..............................)',st.id.kaprodi||'(..............................)'],
+      ['','',`Tanggal: ${tg||'..............................'}`]]});
+  M.push({t:'pb'});
+  M.push({t:'h',text:'LAMPIRAN. DAFTAR LEVEL RANAH PENILAIAN'});
+  M.push({t:'table',head:BP_LEVTAB.head,w:[2.2,2,2,2,2,2,2],al:['l','c','c','c','c','c','c'],font:8,rows:BP_LEVTAB.rows});
+  M.push({t:'note',text:'Kognitif: Taksonomi Bloom; Psikomotor: Taksonomi Dave; Afektif: Taksonomi Krathwohl (sesuai petunjuk template blueprint penilaian prodi).'});
+  return M}
+
+/* ---------- Halaman: Blueprint penilaian ---------- */
+function bpEnsure(){if(!st.bp||typeof st.bp!=='object')st.bp={ov:{},timKur:'',tgl:''};if(!st.bp.ov)st.bp.ov={};return st.bp}
+function xPageBp(){const h=xHost('blueprint');if(!h)return;const rows=bpRows();const A=apGet();const bp=st.bp||{};const sum=bpSum(rows);
+  const tr=rows.map(r=>`<tr${r.first?' class="bp-first"':''}><td>${r.first?esc(r.cpl||'–'):''}</td><td>${r.first?esc(r.cpmk||'–'):''}</td><td>${r.first?`<b>${esc(r.sub)}</b>${r.uraian?'<br><small>'+esc(r.uraian)+'</small>':''}`:''}</td>
+    <td class="c">${r.first?esc(r.ranah||'–'):''}</td><td class="c">${r.first?esc(r.level||'–'):''}</td>
+    <td><textarea rows="2" data-bpk="${esc(r.key)}" data-f="instr" placeholder="mis. Rubrik laporan, soal pilihan ganda">${esc(r.instr)}</textarea></td>
+    <td><input data-bpk="${esc(r.key)}" data-f="teknik" value="${esc(r.teknik)}"></td><td class="n">${fmt(r.bobot,1)}</td></tr>`).join('');
+  const K=bpKomp(st,R).filter(c=>c.b>0);
+  h.innerHTML=`<div class="panel"><h3>1. Pemeriksaan</h3>
+    <p class="note">${A?`Aturan prodi: <b>${esc(A.nama||'tanpa nama')}</b>${A.sk?' ('+esc(A.sk)+')':''}. <a href="#aturan">Lihat atau ubah aturan</a>.`:`Aturan prodi belum ada di perangkat ini, sehingga hanya kelengkapan blueprint yang diperiksa. <a href="#aturan">Atur di halaman Aturan prodi</a>.`}</p>
+    <div id="bpChk">${apList(bpCheck(),true)}</div></div>
+   <div class="panel"><h3>2. Pemetaan penilaian</h3>
+    <p class="note">Bobot diambil dari Komponen penilaian dan level dari halaman CPMK dan Sub-CPMK, jadi ubah di sana bila perlu. Teknik dan instrumen terisi otomatis dari kisi-kisi dan rencana mingguan RPS; boleh diubah di sini.</p>
+    <div class="bp-wrap"><table class="bp-tab"><thead><tr><th>CPL</th><th>CPMK</th><th>Sub-CPMK</th><th>Ranah</th><th>Level</th><th>Instrumen penilaian</th><th>Teknik penilaian</th><th>Bobot (%)</th></tr></thead>
+     <tbody>${tr||'<tr><td colspan="8">Belum ada bobot.</td></tr>'}</tbody><tfoot><tr><th colspan="7">TOTAL</th><th class="n">${fmt(sum,1)} %</th></tr></tfoot></table></div>
+    <h4>Komponen penilaian</h4><table class="bp-tab bp-k"><thead><tr><th>No</th><th>Komponen</th><th>Bobot %</th></tr></thead><tbody>${K.map((c,i)=>`<tr><td class="c">${i+1}</td><td>${esc(c.nama)}</td><td class="n">${fmt(c.b,1)}</td></tr>`).join('')}</tbody>
+     <tfoot><tr><th colspan="2">Total</th><th class="n">${fmt(K.reduce((a,c)=>a+c.b,0),1)}%</th></tr></tfoot></table></div>
+   <div class="panel"><h3>3. Validasi dan unduh</h3><div class="idg">
+     <label>Diperiksa oleh (Tim Kurikulum)<input data-bpv="timKur" value="${esc(bp.timKur||'')}" placeholder="${esc((A&&A.timKur)||'nama pemeriksa')}"></label>
+     <label>Tanggal pengesahan<input data-bpv="tgl" value="${esc(bp.tgl||'')}" placeholder="mis. 2 Februari 2027"></label></div>
+     <p class="note">Disusun oleh: ${esc(xDos()[0]||'(isi dosen pengampu di identitas)')}. Disahkan oleh: Ketua Prodi ${esc(st.id.kaprodi||'(isi di identitas)')}.</p>
+     <div class="row"><button type="button" class="pri" id="bpDocx">Unduh Word</button><button type="button" id="bpPdf">Unduh PDF</button><button type="button" id="bpReset">Kembalikan teknik &amp; instrumen otomatis</button></div><p class="note" id="bpMsg"></p></div>`;
+  h.querySelectorAll('[data-bpk]').forEach(el=>el.addEventListener('input',()=>{const o=bpEnsure().ov;const k=el.dataset.bpk;(o[k]=o[k]||{})[el.dataset.f]=el.value;save();const c=$('bpChk');if(c)c.innerHTML=apList(bpCheck(),true)}));
+  h.querySelectorAll('[data-bpv]').forEach(el=>el.addEventListener('input',()=>{bpEnsure()[el.dataset.bpv]=el.value;save()}));
+  h.querySelectorAll('.ap-fix').forEach(b=>b.onclick=()=>{const A2=apGet();if(!A2)return;const f=b.dataset.fix;if(A2[f]!=null){st[f]=String(A2[f]);try{renderInputs()}catch(e){}save();render(true);xPageBp()}});
+  $('bpReset').onclick=()=>{if(st.bp)st.bp.ov={};save();xPageBp()};
+  const go=k=>()=>{let M;try{M=bpModel()}catch(e){$('bpMsg').innerHTML=`<span class="bad">${esc(e.message||e)}</span>`;return}xSave(M,'Blueprint_Penilaian',k,$('bpMsg'))};
+  $('bpDocx').onclick=go('docx');$('bpPdf').onclick=go('pdf')}
+
+/* ---------- Halaman: Aturan prodi ---------- */
+function apAllCourses(A){const out=[];if(!lib||!lib.items)return out;
+  for(const id of Object.keys(lib.items)){const S=id===lib.active?st:lib.items[id].st;if(!S||!S.subs)continue;
+    let RR;try{RR=id===lib.active?R:calc(libNorm(structuredClone(S)))}catch(e){out.push({nama:libLabel(id),jenis:'?',items:[{lvl:'bad',msg:'Tidak dapat dihitung: '+(e.message||e)}]});continue}
+    out.push({nama:libLabel(id),aktif:id===lib.active,jenis:RR.prak?'Praktikum':'Teori',items:apCheck(S,RR,A)})}
+  return out}
+function apSumHtml(A){const all=apAllCourses(A);
+  return`<table class="bp-tab"><thead><tr><th>Mata kuliah</th><th>Jenis</th><th>Hasil</th></tr></thead><tbody>
+     ${all.map(c=>`<tr><td>${esc(c.nama)}${c.aktif?' <small>(aktif)</small>':''}</td><td>${c.jenis}</td><td>${c.items.length?apList(c.items,false):'<span class="ok">✓ Sesuai</span>'}</td></tr>`).join('')||'<tr><td colspan="3">Belum ada mata kuliah.</td></tr>'}</tbody></table>`}
+function xPageAp(){const h=xHost('aturan');if(!h)return;const A=apGet();
+  if(!A){h.innerHTML=`<div class="panel"><h3>Aturan prodi belum ada di perangkat ini</h3>
+     <p>Aturan prodi berlaku untuk <b>semua mata kuliah</b> di perangkat ini dan dipakai untuk memeriksa blueprint penilaian setiap dosen. Biasanya aturan disusun Tim Kurikulum, disahkan prodi, lalu dibagikan ke dosen sebagai file .json.</p>
+     <div class="row">${'<label class="filebtn">Impor aturan (.json)<input type="file" id="apImp" accept=".json,application/json"></label>'}<button type="button" class="pri" id="apNew">Buat aturan baru</button></div>
+     <p class="note">"Buat aturan baru" mengisi nilai bawaan aplikasi (nilai minimal 70, 75% mahasiswa) dan kehadiran sebagai syarat ujian, bukan komponen nilai, sesuai Pedoman Penilaian Pembelajaran UFDK 2023. Rentang bobot komponen dibiarkan kosong karena harus diputuskan prodi.</p><p class="note" id="apMsg"></p></div>`;
+    $('apNew').onclick=()=>{apPut({nama:'Aturan penilaian Prodi S1 Farmasi (draf)',amb:70,pct:75,larang:['Kehadiran','Presensi','Absensi'],rentang:[],level:true});xPageAp()};apBindImp();return}
+  const opt=(v,cur)=>`<option value="${v}"${v===cur?' selected':''}>${{teori:'Teori',praktikum:'Praktikum',semua:'Semua'}[v]}</option>`;
+  const names=[...new Set(['UTS','UAS','UAP',...((st.proses||[]).map(p=>p.nama))])];
+  h.innerHTML=`<div class="panel"><h3>1. Identitas aturan</h3><div class="idg">
+     <label>Nama aturan<input data-ap="nama" value="${esc(A.nama)}"></label>
+     <label>Nomor SK / notulen<input data-ap="sk" value="${esc(A.sk)}" placeholder="mis. SK Kaprodi No. …"></label>
+     <label>Tanggal penetapan<input data-ap="tgl" value="${esc(A.tgl)}"></label>
+     <label>Pemeriksa blueprint (Tim Kurikulum)<input data-ap="timKur" value="${esc(A.timKur)}"></label></div></div>
+   <div class="panel"><h3>2. Batas ketercapaian CPMK/CPL</h3><div class="idg">
+     <label>Nilai minimal<input data-ap="amb" type="number" min="0" max="100" value="${A.amb??''}" placeholder="tidak diatur"></label>
+     <label>% mahasiswa yang mencapai nilai minimal<input data-ap="pct" type="number" min="0" max="100" value="${A.pct??''}" placeholder="tidak diatur"></label></div>
+     <p class="note">Diseragamkan agar rekap CPL antarmata kuliah dapat dibandingkan. Kosongkan bila prodi tidak mengatur.</p></div>
+   <div class="panel"><h3>3. Bukan komponen nilai</h3>
+     <label>Nama komponen yang tidak boleh diberi bobot (pisahkan dengan koma)<input data-ap="larang" value="${esc(A.larang.join(', '))}"></label>
+     <p class="note">Pedoman Penilaian Pembelajaran UFDK 2023 menempatkan kehadiran sebagai syarat mengikuti ujian akhir.</p></div>
+   <div class="panel"><h3>4. Rentang bobot komponen</h3>
+     <p class="note">Isi hanya bila prodi menetapkan batas. Nama komponen dicocokkan persis (tanpa memperhatikan huruf besar/kecil), misalnya UTS, UAS, UAP, Tugas, Kinerja, Laporan.</p>
+     <table class="bp-tab"><thead><tr><th>Jenis mata kuliah</th><th>Komponen</th><th>Minimal (%)</th><th>Maksimal (%)</th><th></th></tr></thead><tbody>
+     ${A.rentang.map((r,i)=>`<tr><td><select data-apr="${i}" data-f="jenis">${['semua','teori','praktikum'].map(v=>opt(v,r.jenis)).join('')}</select></td>
+       <td><input data-apr="${i}" data-f="komp" list="apKomp" value="${esc(r.komp)}"></td><td><input data-apr="${i}" data-f="min" type="number" min="0" max="100" value="${r.min??''}"></td>
+       <td><input data-apr="${i}" data-f="max" type="number" min="0" max="100" value="${r.max??''}"></td><td><button type="button" data-apdel="${i}">Hapus</button></td></tr>`).join('')||'<tr><td colspan="5"><small>Belum ada rentang.</small></td></tr>'}
+     </tbody></table><datalist id="apKomp">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+     <div class="row"><button type="button" id="apAdd">Tambah rentang</button></div>
+     <label class="chk"><input type="checkbox" data-ap="level"${A.level?' checked':''}> Setiap Sub-CPMK wajib mencantumkan level ranah (C1–C6, P1–P5, A1–A5)</label></div>
+   <div class="panel"><h3>5. Pemeriksaan semua mata kuliah di perangkat ini</h3><div id="apSum">${apSumHtml(A)}</div></div>
+   <div class="panel"><h3>6. Bagikan aturan</h3>
+     <p class="note">Data tersimpan per perangkat. Unduh aturan ini lalu kirim ke dosen; dosen mengimpornya sekali di halaman ini.</p>
+     <div class="row"><button type="button" class="pri" id="apExp">Unduh aturan (.json)</button><label class="filebtn">Impor aturan (.json)<input type="file" id="apImp" accept=".json,application/json"></label><button type="button" id="apDel">Hapus aturan dari perangkat ini</button></div><p class="note" id="apMsg"></p></div>`;
+  const upd=fn=>{const B=apGet()||apNorm({});fn(B);apPut(B);const sm=$('apSum');if(sm)sm.innerHTML=apSumHtml(apGet())};
+  h.querySelectorAll('[data-ap]').forEach(el=>{const ev=el.type==='checkbox'?'change':'input';el.addEventListener(ev,()=>upd(B=>{const f=el.dataset.ap;B[f]=el.type==='checkbox'?el.checked:(f==='amb'||f==='pct')?apNum(el.value):f==='larang'?el.value.split(/[,;\n]/).map(s=>s.trim()).filter(Boolean):el.value}))});
+  h.querySelectorAll('[data-apr]').forEach(el=>el.addEventListener(el.tagName==='SELECT'?'change':'input',()=>upd(B=>{const r=B.rentang[+el.dataset.apr];if(!r)return;const f=el.dataset.f;r[f]=(f==='min'||f==='max')?apNum(el.value):el.value})));
+  h.querySelectorAll('[data-apdel]').forEach(b=>b.onclick=()=>{upd(B=>B.rentang.splice(+b.dataset.apdel,1));xPageAp()});
+  $('apAdd').onclick=()=>{upd(B=>B.rentang.push({jenis:'semua',komp:'',min:null,max:null}));xPageAp()};
+  $('apExp').onclick=()=>{const B=apGet();const d=new Date();const tg=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    saveFile(`Aturan_Prodi_${tg}.json`,new Blob([JSON.stringify(B,null,1)],{type:'application/json'}),$('apMsg'))};
+  $('apDel').onclick=()=>{if(!confirm('Hapus aturan prodi dari perangkat ini? Blueprint tetap bisa dibuat tanpa aturan.'))return;apPut(null);xPageAp()};
+  apBindImp()}
+function apBindImp(){const el=$('apImp');if(!el)return;el.onchange=async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+  try{const o=JSON.parse(await f.text());if(!o||(o.app&&o.app!=='kalkulator-cpl-aturan-prodi'))throw new Error('bukan file aturan prodi Kalkulator CPL');apPut(apNorm(o));xPageAp();const m=$('apMsg');if(m)m.innerHTML=`<span class="ok">Aturan "${esc(apNorm(o).nama||f.name)}" diimpor.</span>`}
+  catch(x){const m=$('apMsg');if(m)m.innerHTML=`<span class="bad">Impor gagal: ${esc(x.message||x)}</span>`}}}
+
+/* ---------- Pendaftaran halaman ---------- */
+SHELL_PAGES.splice(SHELL_PAGES.findIndex(p=>p.id==='naskah'),0,
+ {id:'blueprint',grp:'Perangkat penilaian',ic:'⊞',t:'Blueprint penilaian',crumb:'Perangkat penilaian',d:'Pemetaan CPL–CPMK–Sub-CPMK ke ranah, level, instrumen, teknik, dan bobot penilaian sesuai template blueprint prodi, beserta pemeriksaan terhadap aturan prodi.'});
+SHELL_PAGES.splice(SHELL_PAGES.findIndex(p=>p.id==='panduan')+1,0,
+ {id:'aturan',grp:'Bantuan',ic:'§',t:'Aturan prodi',crumb:'Bantuan',d:'Aturan penilaian yang berlaku untuk semua mata kuliah: batas ketercapaian, komponen yang bukan nilai, dan rentang bobot. Dibagikan Tim Kurikulum sebagai file .json.'});
+Object.assign(UX2_GUIDE,{
+ blueprint:{todo:['Selesaikan tanda <span class="bad">✕</span> dan <span class="warn">!</span> di bagian Pemeriksaan.','Periksa teknik dan instrumen tiap baris; ubah bila perlu.','Isi pemeriksa dan tanggal, lalu unduh Word/PDF untuk ditandatangani.'],sys:'Blueprint diperiksa Tim Kurikulum dan disahkan Ketua Prodi sebelum semester dimulai, lalu menjadi dasar kontrak penilaian.'},
+ aturan:{todo:['Tim Kurikulum mengisi aturan sesuai keputusan prodi, lalu menekan <b>Unduh aturan (.json)</b>.','Dosen menekan <b>Impor aturan (.json)</b> sekali di perangkatnya.','Pemeriksaan semua mata kuliah di perangkat ini tampil di bagian 5.'],sys:'Aturan tidak mengubah nilai; hanya memberi peringatan pada blueprint yang keluar dari aturan.'}});
+XT_IDS.push('blueprint','aturan');XT_PAGE.blueprint=xPageBp;XT_PAGE.aturan=xPageAp;
+{const s=document.createElement('style');s.textContent='.bp-wrap{overflow-x:auto}.bp-tab{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0 12px}.bp-tab th,.bp-tab td{border:1px solid var(--line);padding:4px 6px;vertical-align:top;text-align:left}.bp-tab th{background:var(--card)}.bp-tab td.c{text-align:center}.bp-tab .n{text-align:right;white-space:nowrap}.bp-tab tr.bp-first td{border-top:2px solid var(--line)}.bp-tab textarea{width:100%;min-width:14em;font-size:13px}.bp-tab input{width:100%;min-width:6em}.bp-k{max-width:420px}.ap-list{margin:4px 0 0 1em;padding:0}.ap-list li{margin:3px 0}.ap-fix{margin-left:6px;font-size:12px;padding:2px 8px}label.chk{display:flex;gap:8px;align-items:center;margin-top:8px}';document.head.append(s)}
+
 }
