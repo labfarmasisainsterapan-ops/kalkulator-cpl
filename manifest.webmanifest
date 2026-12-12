@@ -1,0 +1,17 @@
+{
+  "name": "Kalkulator CPL Farmasi",
+  "short_name": "Kalkulator CPL",
+  "description": "Bobot penilaian, RPS, dan rekap ketercapaian CPL untuk Prodi S1 Farmasi. Data tersimpan di perangkat.",
+  "lang": "id",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0b7a4e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

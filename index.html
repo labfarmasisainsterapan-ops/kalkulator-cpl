@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kalkulator CPL Farmasi</title>
+<meta name="description" content="Bobot penilaian, RPS, dan rekap ketercapaian CPL untuk Prodi S1 Farmasi. Data tersimpan di perangkat.">
+<meta name="theme-color" content="#0b7a4e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-32.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kalkulator CPL">
+<link rel="stylesheet" href="app/fonts.css">
+<link rel="stylesheet" href="app/style.css">
+<link rel="stylesheet" href="app/pwa.css">
+</head>
+<body>
+<header class="band top">
+ <div class="wrap">
+  <h1>Kalkulator Bobot dan Ketercapaian CPL</h1>
+  <p>Untuk RPS Prodi S1 Farmasi: bobot Sub-CPMK dari matriks kurikulum dibagi proporsional ke komponen penilaian, lalu nilai mahasiswa direkap menjadi ketercapaian Sub-CPMK, CPMK, dan CPL.</p>
+  <nav id="nav"><a href="#bobot" data-v="bobot">1. Bobot penilaian</a><a href="#rekap" data-v="rekap">2. Rekap ketercapaian</a><a href="#rps" data-v="rps">3. RPS</a><a href="#panduan" data-v="panduan">Cara hitung</a></nav>
+ </div>
+</header>
+<div class="libbar"><div class="wrap">
+ <div class="row">
+  <label style="flex:2 1 18em">Mata kuliah aktif<select id="libSel"></select></label>
+  <label style="flex:2 1 16em">Nama di daftar<input id="libName" placeholder="otomatis dari identitas"></label>
+ </div>
+ <div class="row" style="margin-top:8px"><button class="pri" id="libNew">+ Mata kuliah baru</button><button id="libDup">Duplikat</button><button id="libDel">Hapus</button><button id="libExp">Cadangkan semua ke file</button><label class="filebtn">Pulihkan dari file<input type="file" id="libImp" accept=".json,application/json"></label></div>
+ <p class="note" style="margin:6px 0 0"><span id="libCount"></span>. Setiap perubahan tersimpan otomatis pada mata kuliah yang aktif. <span id="libMsg"></span></p>
+</div></div>
+
+<main>
+<section class="band view" id="v-bobot"><div class="wrap">
+ <div class="hero">
+  <div>
+   <h2 id="headline">Komposisi penilaian setiap Sub-CPMK</h2>
+   <div class="strips" id="strips"></div>
+   <div class="legend" id="legend"></div>
+  </div>
+  <div>
+   <div class="figs" id="figs"></div>
+   <div class="panel" style="margin-top:12px">
+    <div class="row">
+     <label style="flex:1 1 14em">Contoh siap pakai<select id="preset"><option value="teori">Mikrobiologi &amp; Parasitologi (teori, 2 SKS)</option><option value="prak">Praktikum Mikrobiologi &amp; Parasitologi (1 SKS)</option></select></label>
+     <button id="loadPreset">Tambah contoh ke daftar</button>
+    </div>
+    <p class="note" style="margin:6px 0 0">Contoh ditambahkan sebagai mata kuliah baru di daftar; mata kuliah yang sedang aktif tidak berubah. Untuk mata kuliah kosong, pakai tombol "+ Mata kuliah baru" di bagian atas.</p><p class="note" id="checks"></p>
+   </div>
+  </div>
+ </div>
+
+ <div class="panel" id="wfBox" style="margin:0 0 16px"></div>
+ <div class="grid2">
+  <div class="panel">
+   <h3 style="margin-top:0">A. Jenis mata kuliah dan pengaturan</h3>
+   <div class="row">
+    <label style="flex:1 1 12em">Jenis<select id="mode"><option value="teori">Teori (UTS + UAS)</option><option value="praktikum">Praktikum (per pertemuan + UAP)</option></select></label>
+    <label style="flex:1 1 8em">Pembulatan ke<select id="step"><option value="0.1">0,1</option><option value="0.5">0,5</option><option value="1">1</option></select></label>
+    <label style="flex:1 1 14em" class="t-only">Metode<select id="metode"><option value="seragam">Rasio tugas : ujian seragam</option><option value="tetap">Bobot UTS dan UAS ditetapkan</option><option value="manual">Bobot per Sub-CPMK sesuai RPS (manual)</option></select></label>
+    <label style="flex:1 1 7em" class="m-tetap">UTS (%)<input id="futs" type="number" min="0"></label>
+    <label style="flex:1 1 7em" class="m-tetap">UAS (%)<input id="fuas" type="number" min="0"></label>
+    <label style="flex:1 1 7em" class="t-only">Butir UTS<input id="nuts" type="number" min="0"></label>
+    <label style="flex:1 1 7em" class="t-only">Butir UAS<input id="nuas" type="number" min="0"></label>
+   </div>
+   <h3>B. Komponen proses dan porsinya dari setiap Sub-CPMK</h3>
+   <div class="scroll"><table><thead><tr><th>Komponen</th><th class="n" id="pHead">Porsi (%)</th><th></th></tr></thead><tbody id="tProses"></tbody>
+   <tfoot><tr><td id="ujLabel">Ujian (otomatis)</td><td class="n" id="ujPorsi"></td><td></td></tr></tfoot></table></div>
+   <div class="row" style="margin-top:8px"><button id="addProses">+ Komponen</button></div>
+  </div>
+  <div class="panel">
+   <h3 style="margin-top:0">C. CPMK dan CPL yang didukung</h3>
+   <div class="scroll"><table><thead><tr><th>Kode CPMK</th><th>CPL (dari matriks kurikulum)</th><th title="Kode bahan kajian; CPMK dengan kode BK yang sama berbagi sks BK">Kode BK</th><th class="n" title="Jumlah pokok bahasan">Keluasan</th><th class="n" title="Tingkat taksonomi">Kedalaman</th><th class="n" title="Keluasan × kedalaman (otomatis bila keduanya diisi)">Bobot BK</th><th class="n" title="Porsi CPMK di dalam BK (Atur CPMK di sistem); kosong = dibagi rata">% CPMK dalam BK</th><th class="n" title="Otomatis; atau salin dari sistem OBE">sks CPMK</th><th>Deskripsi singkat (untuk laporan)</th><th></th></tr></thead><tbody id="tCpmk"></tbody></table></div>
+   <div class="row" style="margin-top:8px"><button id="addCpmk">+ CPMK</button></div><p class="note" id="cplNote">CPL dipilih dari daftar CPL prodi pada matriks kurikulum (sheet 4. CPL Prodi, 9 CPL). Sub-CPMK di bagian D memilih CPMK dari tabel ini, sehingga kode yang dipakai selalu sama.</p>
+  </div>
+ </div>
+
+ <div class="panel">
+  <h3 style="margin-top:0">D. Sub-CPMK (salin SKS Sub-CPMK dari matriks kurikulum)</h3>
+  <div class="scroll"><table><thead><tr><th>Kode Sub-CPMK</th><th>CPMK (dari bagian C)</th><th class="n">% di Atur SCPMK (isian sistem, bulat)</th><th class="n">SKS (otomatis dari %)</th><th class="n">Bobot dipakai (%) opsional</th><th class="n" title="Terisi otomatis dari sks CPMK dan % Atur SCPMK (huruf miring hijau). Ketik untuk mengubah; kosongkan untuk kembali otomatis.">Pertemuan (otomatis, bisa diubah)</th><th class="n t-only">Bagian ujian di UTS (%)</th><th></th></tr></thead><tbody id="tSub"></tbody></table></div>
+  <div class="row" style="margin-top:8px"><button id="addSub">+ Sub-CPMK</button><span class="note">Kolom UTS: 100 bila materi sebelum UTS, 0 bila sesudah, atau porsi pertemuan bila terpotong UTS.</span></div><div id="subObe" style="margin-top:10px"></div>
+ </div>
+
+ <h2 style="margin-top:28px">Hasil untuk RPS</h2>
+ <div class="row"><button class="pri" data-copy="tblHasil">Salin tabel asesmen</button><button data-copy="tblMeet">Salin bobot per pertemuan</button><button data-copy="tblButir" class="t-only">Salin kisi-kisi butir</button></div>
+ <div class="scroll" style="margin-top:10px"><table id="tblHasil"></table></div>
+ <div class="grid2" style="margin-top:12px">
+  <div><h3>Rekap per CPMK dan CPL</h3><div class="scroll"><table id="tblCpmk"></table></div></div>
+  <div><h3 id="meetTitle">Bobot per pertemuan</h3><div class="scroll"><table id="tblMeet"></table></div>
+   <h3 class="t-only">Jumlah dan nomor butir soal</h3><div class="scroll t-only"><table id="tblButir"></table></div></div>
+ </div>
+ <h3>Asal setiap angka</h3>
+ <p class="note">Ikuti langkah dari atas ke bawah. Setiap angka di tabel hasil di atas muncul di salah satu langkah ini, lengkap dengan hitungannya. Angka ikut berubah bila isian diubah.</p>
+ <div class="xp" id="steps"></div>
+
+ <details class="panel"><summary><b>Simpan atau bagikan pengaturan</b></summary>
+  <p class="note">Pengaturan tersimpan otomatis di browser ini. Untuk dipakai rekan dosen, salin kode di bawah lalu tempel di kotak yang sama pada perangkat mereka.</p>
+  <textarea id="cfg"></textarea>
+  <div class="row" style="margin-top:8px"><button id="cfgCopy">Salin kode</button><button id="cfgLoad">Pakai kode yang ditempel</button></div>
+ </details>
+</div></section>
+
+<section class="band view" id="v-rekap"><div class="wrap">
+ <div class="hero">
+  <div>
+   <h2 id="rkHead">Ketercapaian kelas</h2>
+   <div class="strips" id="rkStrips"></div>
+  </div>
+  <div>
+   <div class="figs" id="rkFigs"></div>
+   <div class="panel" style="margin-top:12px">
+    <div class="row">
+     <label style="flex:1 1 7em">Nilai minimal<input id="amb" type="number"></label>
+     <label style="flex:1 1 7em">% mahasiswa minimal<input id="pct" type="number"></label>
+    </div>
+    <label style="display:block;margin-top:10px;font-size:14px;font-weight:600">Konversi huruf (batas bawah huruf, dipisah koma; default mengikuti Range Nilai Umum 2017 di SIAKAD)<input id="grades"></label>
+    <label style="display:block;margin-top:10px;font-size:14px;font-weight:600">Huruf minimal lulus<input id="lulus" style="max-width:8em"></label>
+   </div>
+  </div>
+ </div>
+ <div class="grid2">
+  <div class="panel">
+   <h3 style="margin-top:0">Impor nilai dari template Excel</h3>
+   <ol class="note steps-n">
+    <li>Unduh template. Kolomnya otomatis mengikuti Sub-CPMK, komponen, dan nomor butir di tab Bobot.</li>
+    <li>Isi sheet "Nilai" (dan sheet "Identitas" bila perlu), lalu simpan.</li>
+    <li>Impor file itu di sini. Rekap langsung dihitung.</li>
+   </ol>
+   <div class="row"><button class="pri" id="tplBtn">Unduh template Excel</button><label class="filebtn">Impor file Excel<input type="file" id="impFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div>
+   <p class="note" id="impMsg">Bila pengaturan di tab Bobot diubah, unduh template baru agar judul kolomnya cocok.</p>
+   <h3>Cetak rekapitulasi</h3>
+   <p class="note">Format mengikuti contoh rekap prodi (kop, bagian A–J, lampiran): identitas, pemetaan, contoh perhitungan, nilai per mahasiswa, ketercapaian, distribusi, analisis, rekomendasi, kesimpulan, dan pengesahan. Isi analisis di bagian "Isi laporan rekapitulasi".</p>
+   <label style="display:block;font-size:14px;font-weight:600;margin-bottom:8px">Format laporan<select id="repFmt"><option value="lengkap">Lengkap: Sub-CPMK, CPMK, CPL (A–J + lampiran, A4)</option><option value="awal">Sesuai template awal prodi: tingkat CPMK (A–J, Letter)</option></select></label>
+   <div class="row"><button class="pri" id="docxBtn">Unduh Word (.docx)</button><button id="pdfBtn">Unduh PDF</button></div>
+   <p class="note" id="repMsg"></p>
+  </div>
+  <div class="panel">
+   <h3 style="margin-top:0">Identitas dan pengesahan laporan</h3>
+   <div class="idg" id="idForm"></div>
+  </div>
+ </div>
+ <div class="panel">
+  <h3 style="margin-top:0">Isi laporan rekapitulasi</h3>
+  <div class="row">
+   <label style="flex:1 1 16em">Mahasiswa untuk contoh perhitungan (bagian C)<select id="exStud"></select></label>
+   <label style="flex:0 0 auto;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="kopOn" style="width:22px;min-height:22px"> Pakai kop surat</label>
+   <label class="filebtn">Ganti gambar kop<input type="file" id="kopFile" accept="image/png,image/jpeg"></label>
+   <button id="kopReset">Kop bawaan UFDK</button>
+  </div>
+  <img id="kopPrev" alt="Pratinjau kop surat" style="max-width:100%;max-height:90px;margin-top:10px;background:#fff;border:1px solid var(--line)">
+  <h3>Analisis otomatis</h3>
+  <p class="note">Faktor pendukung/penyebab, tindak lanjut, rekomendasi, dan interpretasi tabel disusun dari data nilai dengan aturan tetap. Draf ini menunjukkan <em>di mana</em> masalahnya menurut angka, bukan mengapa; lengkapi dengan pengamatan Bapak/Ibu.</p>
+  <div class="row"><label style="flex:0 0 auto;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="autoOn" style="width:22px;min-height:22px"> Isi otomatis bagian yang kosong saat mencetak</label>
+   <button id="autoFill">Salin draf ke kolom isian</button><label style="flex:0 0 auto;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="autoOver" style="width:22px;min-height:22px"> Timpa isian yang sudah ada</label></div>
+  <p class="note" id="autoMsg"></p>
+  <h3>Rekomendasi perbaikan (bagian H)</h3>
+  <div class="scroll"><table><thead><tr><th>Rekomendasi</th><th>Target</th><th>Penanggung jawab</th><th></th></tr></thead><tbody id="tRek"></tbody></table></div>
+  <div class="row" style="margin-top:8px"><button id="addRek">+ Rekomendasi</button><button id="draftRek">Isi draf dari data</button><span class="note">Draf disusun dari Sub-CPMK yang belum tercapai dan komponen terlemahnya; sunting sebelum dicetak.</span></div>
+ </div>
+ <div class="panel">
+  <h3 style="margin-top:0">Atau tempel nilai langsung dari Excel</h3>
+  <p class="note">Baris pertama boleh judul kolom. Urutan kolom: NIM, Nama, lalu kolom komponen sesuai judul di bawah (nilai 0–100). Untuk komponen per pertemuan, isi rata-rata komponen itu pada Sub-CPMK yang bersangkutan. Contoh yang terisi adalah data rekaan.</p>
+  <p class="note" id="rkCols"></p>
+  <textarea id="paste" style="min-height:180px"></textarea>
+  <div class="row" style="margin-top:8px"><button class="pri" id="rkRun">Hitung rekap</button><button id="rkHeader">Isi judul kolom saja</button><button data-copy="tblMhs">Salin nilai per mahasiswa</button><button data-copy="tblStat">Salin ketercapaian</button></div>
+  <p class="note" id="rkMsg"></p>
+ </div>
+ <h3>Ketercapaian Sub-CPMK, CPMK, dan CPL</h3>
+ <p class="note">Dua kolom terakhir tercetak di laporan: faktor per CPMK masuk bagian G.2, tindak lanjut masuk bagian I. Sub-CPMK tidak perlu diisi karena dianalisis di bawah CPMK-nya. Yang kosong dicetak sebagai titik-titik untuk diisi tangan.</p>
+ <div class="scroll"><table id="tblStat"></table></div>
+ <h3>Nilai per mahasiswa</h3>
+ <div class="scroll"><table id="tblMhs"></table></div>
+ <h3>Sebaran nilai akhir</h3>
+ <div class="scroll"><table id="tblDist"></table></div>
+</div></section>
+
+<section class="band view" id="v-rps"><div class="wrap">
+ <div class="hero">
+  <div>
+   <h2 id="rpsHead">RPS</h2>
+   <p class="note">Format mengikuti RPS prodi (sampul visi-misi, peta capaian, identitas dan CP, rencana mingguan, rencana asesmen, kriteria, kisi-kisi, rubrik). CPL, CPMK, Sub-CPMK, bobot, jumlah pertemuan, dan butir soal diambil dari tab Bobot; di sini diisi uraian dan rencana pembelajarannya. Memuat contoh di tab Bobot juga memuat contoh RPS-nya.</p>
+   <div class="row"><button class="pri" id="rpsDocx">Unduh RPS Word (.docx)</button><button id="rpsPdf">Unduh RPS PDF</button><button id="rpsTpl">Unduh template Excel RPS</button><button id="rpsObe">Unduh data pengisian OBE (Excel)</button><label class="filebtn">Impor Excel RPS<input type="file" id="rpsImp" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div>
+   <p class="note" id="rpsMsg"></p>
+  </div>
+  <div>
+   <div class="figs" id="rpsFigs"></div>
+   <p class="note" style="margin:8px 0 0">Pemeriksaan otomatis diperbarui saat mengisi. Rincian ada di bawah.</p>
+  </div>
+ </div>
+ <details class="panel" open><summary><b>Hasil pemeriksaan RPS</b></summary>
+  <ul class="cks" id="rpsChk"></ul>
+  <p class="note">Unsur a–k mengikuti unsur minimal RPS dalam Panduan Penyusunan Kurikulum Edisi V (2024). Beban waktu mengikuti Tabel 15 Panduan. Kata kerja dicocokkan dengan proses kognitif Anderson &amp; Krathwohl (2001, Table 2) dalam padanan bahasa Indonesia susunan kalkulator ini; jenjang P mengikuti Dave (1970) dan tidak dapat ditentukan dari kata kerja saja. Kata kerja tidak menentukan jenjang dengan sendirinya: periksa juga soal dan rubriknya.</p>
+ </details>
+ <div class="grid2">
+  <div class="panel"><h3 style="margin-top:0">A. Identitas dan otorisasi</h3><div class="idg" id="rpsId"></div>
+   <div class="row" style="margin-top:12px"><img id="rpsLogo" alt="Logo pada RPS" style="width:64px;height:64px;object-fit:contain;background:#fff;border:1px solid var(--line)"><label class="filebtn">Ganti logo<input type="file" id="rpsLogoF" accept="image/png,image/jpeg"></label><button id="rpsLogoR">Logo bawaan UFDK</button></div></div>
+  <div class="panel"><h3 style="margin-top:0">B. Kop, visi, dan misi (halaman sampul)</h3><div class="rg" id="rpsVm"></div></div>
+ </div>
+ <div class="panel"><h3 style="margin-top:0">C. Capaian pembelajaran</h3>
+  <p class="note">Kode dan pemetaan diubah di tab Bobot. Jenjang ditulis seperti C2, atau C3, P3; label ini dicetak di RPS dan dipakai pemeriksaan kata kerja.</p>
+  <div class="grid2"><div><h3>CPL yang dibebankan</h3><div class="scroll"><table><tbody id="rpsCpl"></tbody></table></div></div><div><h3>CPMK</h3><div class="scroll"><table><tbody id="rpsCpmk"></tbody></table></div></div></div>
+  <h3>Sub-CPMK</h3><div class="scroll"><table><thead><tr><th>Kode</th><th>Uraian</th><th>Jenjang</th></tr></thead><tbody id="rpsSub"></tbody></table></div></div>
+ <div class="panel"><h3 style="margin-top:0">D. Deskripsi, bahan kajian, pustaka, media</h3><div class="rg2" id="rpsDesk"></div></div>
+ <div class="panel"><h3 style="margin-top:0">E. Rencana pembelajaran mingguan</h3>
+  <p class="note">Kolom bobot terisi otomatis dari tab Bobot. "Susun minggu dari tab Bobot" mengatur ulang urutan dan jumlah minggu sesuai kolom Pertemuan dan bagian UTS; isi minggu yang sudah ada dipertahankan menurut Sub-CPMK-nya.</p>
+  <div class="row" style="margin-bottom:10px"><button id="rpsSkel">Susun minggu dari tab Bobot</button><button id="rpsAddW">+ Minggu</button></div>
+  <div id="rpsWeeks" class="wks2"></div></div>
+ <div class="panel" id="rpsWaktuBox"><h3 style="margin-top:0">E2. Waktu per Sub-CPMK (padanan tab Capaian di sistem OBE)</h3>
+ <p class="note">Sistem mengunci jumlah menit tiap Sub-CPMK pada kolom <b>Waktu</b> (tab Capaian → Atur SCPMK). Isi "Waktu di OBE" sama dengan di sistem, lalu pastikan Selisih = 0. Menit mingguan dibaca dari estimasi waktu di rencana mingguan; "Menit UTS/UAS" = menit aktivitas Sub-CPMK itu di minggu ujian (Tes Tertulis + belajar mandiri persiapan). Acuan = sks Sub-CPMK × 45 jam.</p>
+ <div class="row" style="margin-bottom:6px"><button class="pri" id="rpsWkAuto">Hitung otomatis untuk sistem OBE</button><button id="rpsWkMg">Isi waktu dari rencana mingguan</button><button id="rpsWkAc">Isi waktu dari acuan sks</button><button id="rpsWkJam">Isi menit ujian dari Waktu (jam)</button><label style="flex:0 0 auto">Sisa menit ujian dibagi<select id="rpsWkMode"><option value="acuan">sedekat mungkin dengan acuan sks</option><option value="bobot">sebanding bobot penilaian</option></select></label><label style="flex:0 0 auto">Durasi ujian tertulis (menit)<input id="rpsUjiDur" data-rp="rps.ujiDurasi" inputmode="numeric" placeholder="100" style="width:7em"></label></div><p class="note" id="rpsWkEx" style="margin:0 0 10px"></p>
+ <div class="scroll"><table class="wktb"><thead><tr><th>Sub-CPMK</th><th class="n">Bobot</th><th class="n">sks setara</th><th class="n">Acuan (jam)</th><th class="n">Waktu di OBE (jam)</th><th class="n">Minggu</th><th class="n">Menit mingguan</th><th class="n">Menit UTS/UAS</th><th class="n">Total menit</th><th class="n">Selisih (menit)</th><th>Bahan Kajian di OBE (teks pilihan sistem)</th></tr></thead><tbody id="rpsWaktu"></tbody></table></div>
+ <p class="note" id="rpsWkMsg" style="margin:8px 0 0"></p></div>
+<div class="panel" id="rpsBobotObeBox"><h3 style="margin-top:0">E3. Bobot penilaian untuk sistem OBE (persen di dalam tiap Sub-CPMK)</h3>
+ <p class="note">Angka di "Rincian Penilaian" sistem adalah <b>persen di dalam Sub-CPMK</b> (jumlah per Sub-CPMK = 100). Sistem lalu mengalikannya dengan porsi sks Sub-CPMK. Ketik angka tebal pada tabel di bawah; baris terakhir tiap Sub-CPMK sudah menampung sisa pembulatan.</p>
+ <div id="rpsBobotObe"></div></div>
+<div class="panel" id="rpsKisiBox"><h3 style="margin-top:0">F. Kisi-kisi soal UTS dan UAS</h3><p class="note">Jumlah dan nomor butir dari tab Bobot; isi bentuk soal.</p>
+  <div class="scroll"><table><thead><tr><th>Ujian</th><th>Sub-CPMK</th><th class="n">Butir</th><th>Bentuk soal</th></tr></thead><tbody id="rpsKisi"></tbody></table></div><div id="rpsKisiNote" class="rg"></div></div>
+ <div class="panel"><h3 style="margin-top:0">G. Kriteria ketercapaian dan ketentuan penilaian</h3><div class="rg" id="rpsKrit"></div>
+  <h3>Ketentuan tambahan</h3><div id="rpsExtra"></div><div class="row" style="margin-top:8px"><button id="rpsAddX">+ Ketentuan</button></div></div>
+ <div class="panel"><h3 style="margin-top:0">H. Rubrik penilaian</h3><div id="rpsRub"></div><div class="row" style="margin-top:8px"><button id="rpsAddRb">+ Rubrik</button></div></div>
+</div></section>
+
+<section class="band view" id="v-panduan"><div class="wrap" style="max-width:820px">
+ <h2>Cara hitung yang dipakai</h2>
+ <ol>
+  <li><b>Bobot Sub-CPMK</b> = SKS Sub-CPMK ÷ total SKS × 100, diambil dari matriks kurikulum. Bila ingin angka bulat, isi kolom "Bobot dipakai" dengan jumlah tepat 100.</li>
+  <li><b>Komposisi sama untuk setiap Sub-CPMK.</b> Setiap Sub-CPMK dinilai dengan perbandingan komponen yang sama, misalnya tugas 40% dan ujian 60% (teori) atau kinerja 20%, laporan 30%, UAP 50% (praktikum). Dengan begitu tidak ada Sub-CPMK yang dinilai lebih banyak lewat ujian daripada yang lain.</li>
+  <li><b>Pilihan lain untuk teori – bobot UTS dan UAS ditetapkan</b> (mis. 30 dan 30): porsi ujian setiap kelompok = bobot UTS ÷ jumlah bobot Sub-CPMK yang diujikan di UTS (begitu pula UAS); setiap Sub-CPMK dalam kelompok yang sama dinilai dengan perbandingan tugas : ujian yang sama. Ini cara yang dipakai pada RPS teori Mikrobiologi dan Parasitologi.</li>
+  <li><b>Bagian ujian</b> dikirim ke UTS atau UAS sesuai kapan materinya diajarkan. Bobot UTS dan UAS adalah hasil penjumlahan, bukan angka yang ditetapkan lebih dulu.</li>
+  <li><b>Praktikum:</b> bobot komponen per pertemuan = bobot Sub-CPMK × porsi komponen ÷ jumlah pertemuannya, lalu dibulatkan; UAP = bobot Sub-CPMK − jumlah komponen.</li>
+  <li><b>Pembulatan</b> dilakukan pada komponen proses lebih dulu, sehingga total setiap Sub-CPMK tetap tepat. Total per komponen bisa bergeser sedikit (mis. 19,9 bukan 20).</li>
+  <li><b>Butir soal</b> = bobot Sub-CPMK di ujian ÷ total bobot ujian × jumlah butir; sisa pembulatan diberikan ke pecahan terbesar (bila sama, ke bobot yang lebih kecil).</li>
+  <li><b>Ketercapaian:</b> nilai Sub-CPMK = Σ(nilai komponen × bobot) ÷ bobot Sub-CPMK; nilai CPMK dan CPL dirata-rata tertimbang dengan bobotnya. Tercapai bila rata-rata kelas ≥ nilai minimal dan persentase mahasiswa yang mencapai nilai minimal ≥ persentase minimal.</li>
+ </ol>
+ <p class="note">Tidak ada aturan nasional (Permendiktisaintek 39/2025) maupun Standar Penilaian UFDK (MUTU-STD-01, 2025) yang menetapkan angka bobot tugas, UTS, UAS, kinerja, laporan, atau UAP; bobot ditetapkan dosen dan disampaikan dalam kontrak perkuliahan. Cara di atas adalah salah satu cara yang dapat dipertanggungjawabkan. Tabel konversi huruf mengikuti contoh rekap prodi dan perlu dicocokkan dengan Peraturan Akademik UFDK.</p>
+</div></section>
+</main>
+<textarea id="clip" style="position:fixed;left:-9999px;top:0;width:1px;height:1px" aria-hidden="true" tabindex="-1"></textarea>
+<div class="toast" id="toast"></div>
+
+<script src="app/store.js"></script>
+<script src="app/pwa.js"></script>
+</body>
+</html>
