@@ -786,7 +786,7 @@ async function makePdf(M){
     else if(b.t==='p'){if(nx&&nx.t==='table'&&nx.rows.length<=18)need((nx.rows.length+2)*5.2);rich(b.segs,ML,TW,11,5.2);y+=1.2}
     else if(b.t==='note'){rich([{t:b.text,i:1}],ML,TW,9,4.2);y+=2}
     else if(b.t==='bul')b.items.forEach((it,k)=>{doc.setFont('times','normal');doc.setFontSize(11);need(doc.splitTextToSize(TX(it.map(x=>x.t).join('')),TW-10).length*5.2);doc.setFont('times','normal');doc.setFontSize(11);doc.text(b.num?(k+1)+'.':'•',ML+6,y+3.9);rich(it,ML+10,TW-10,11,5.2);y+=.6});
-    else if(b.t==='kv'){b.rows.forEach(([k,v])=>{const vs=Array.isArray(v)?v:[v];need(vs.length*5.2);doc.setFont('times','normal');doc.setFontSize(11);doc.text(TX(k),ML+2,y+3.9);doc.text(':',ML+48,y+3.9);vs.forEach((l,i)=>doc.text(TX(l||'–'),ML+51,y+3.9+i*5.2));y+=vs.length*5.2});y+=3}
+    else if(b.t==='kv'){b.rows.forEach(([k,v])=>{doc.setFont('times','normal');doc.setFontSize(11);const vs=(Array.isArray(v)?v:[v]).flatMap(l=>doc.splitTextToSize(TX(l||'–'),TW-51));need(vs.length*5.2);doc.setFont('times','normal');doc.setFontSize(11);doc.text(TX(k),ML+2,y+3.9);doc.text(':',ML+48,y+3.9);vs.forEach((l,i)=>doc.text(l,ML+51,y+3.9+i*5.2));y+=vs.length*5.2});y+=3}
     else if(b.t==='pb'){doc.addPage();y=TOP}
     else if(b.t==='table'){const tot=b.w.reduce((a,x)=>a+x,0);const cs={};b.w.forEach((x,i)=>cs[i]={cellWidth:x/tot*TW,halign:({l:'left',r:'right',c:'center'})[(b.al||[])[i]||'l']});
       if(b.rows.length<=18)need((b.rows.length+(b.head?1.5:0))*5.4);
@@ -2524,7 +2524,7 @@ function blLogModel(){const M=[];M.foot=`Logbook praktikum ${st.id.mk||''}`;cons
   M.push({t:'table',head:['Pertemuan','Sub-CPMK','Topik','Paraf asisten'],w:[1.3,2,6,1.8],al:['c','l','l','c'],rows:mt.map(m=>[String(m.p),m.sub,m.topik||'–',''])});
   M.push({t:'note',text:'Logbook diisi setiap pertemuan dan diparaf asisten/dosen sebelum mahasiswa meninggalkan laboratorium. Catat data pengamatan apa adanya, termasuk hasil yang tidak sesuai harapan.'});
   mt.forEach(m=>{M.push({t:'pb'});M.push({t:'h',text:`Pertemuan ${m.p}${m.topik?' – '+m.topik:''}`});
-    M.push({t:'kv',rows:[['Hari/tanggal','..............................'],['Sub-CPMK',[m.sub,...(xSubInfo(m.sub).uraian?[xSubInfo(m.sub).uraian.slice(0,180)]:[])]],...(m.ind.length?[['Indikator',m.ind]]:[])]});
+    M.push({t:'kv',rows:[['Hari/tanggal','..............................'],['Sub-CPMK',[m.sub,...(xSubInfo(m.sub).uraian?[xSubInfo(m.sub).uraian]:[])]],...(m.ind.length?[['Indikator',m.ind]]:[])]});
     M.push({t:'table',w:[2.6,8.4],al:['l','l'],font:10,rh:1000,rows:[['Tujuan',''],['Alat dan bahan',''],['Prosedur ringkas',''],['Hasil pengamatan',''],['Pembahasan singkat',''],['Kesimpulan','']].map(([a,b])=>[{v:a,b:1},b])});
     M.push({t:'table',head:['Kinerja (0–100)','Catatan asisten','Paraf'],w:[2.2,6.6,2.2],al:['c','l','c'],rows:[['','','']],rh:700})});
   return M}
