@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '3.0.1-4928662';
+  var VERSION = '3.0.1-b2cc946';
   var IS_FILE = location.protocol === 'file:';
   var DAY = 864e5, REMIND_AFTER = 7 * DAY, SNOOZE = 3 * DAY;
   var $ = function (id) { return document.getElementById(id); };
@@ -47,8 +47,19 @@
     }).observe(bar);
     side = document.createElement('div'); side.id = 'pwaSide'; side.className = 'pwa-side';
     side.innerHTML = '<button type="button" id="pwaInstall" hidden>Pasang aplikasi</button><p id="pwaStatus" class="pwa-status"></p>';
-    var nav = $('sbNav');
-    if (nav && nav.parentNode) nav.parentNode.insertBefore(side, nav.nextSibling); else document.body.appendChild(side);
+    // Menu samping dibuat aplikasi sedikit belakangan; tempatkan status di atas catatan kaki menu begitu ada.
+    document.body.appendChild(side);
+    var place = function () {
+      var foot = document.querySelector('#side .sb-foot');
+      if (foot) { if (side.nextSibling !== foot) foot.parentNode.insertBefore(side, foot); return true; }
+      var nav = $('sbNav'); if (nav && nav.parentNode && side.parentNode !== nav.parentNode) nav.parentNode.insertBefore(side, nav.nextSibling);
+      return false;
+    };
+    if (!place() && window.MutationObserver) {
+      var mo = new MutationObserver(function () { if (place()) mo.disconnect(); });
+      mo.observe(document.body, { childList: true, subtree: true });
+      setTimeout(function () { mo.disconnect(); }, 15000);
+    }
     installBtn = $('pwaInstall'); statusEl = $('pwaStatus');
     setupInstall(); setupStorage(); setupBackupReminder(); setupUpdates();
   }
