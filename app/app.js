@@ -730,6 +730,21 @@ function reportModelAwal(){
   M.push({t:'sign',tgl,kota:id.kota,dosen:dos.length?dos:[''],nidn:id.nidn,kaprodi:id.kaprodi,nidnk:id.nidnk,prodi:id.prodi});
   return M}
 const XE=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* Lebar kolom tabel: setiap kolom minimal selebar kata terpanjangnya (kata boleh dipotong setelah tanda "-" atau "/"),
+   supaya angka, NIM, dan judul seperti "Sub-CPMK" tidak terpotong per huruf. Bila tidak muat, huruf tabel dikecilkan
+   bertahap (paling kecil 6,5 pt). Bila semua kolom sudah cukup, lebar asli dipakai apa adanya. */
+function tblFit(b,TW,meas){const tot=b.w.reduce((a,x)=>a+x,0);const d=b.w.map(x=>x/tot*TW);const PAD=2.2;const f0=b.font||9;
+  const txt=c=>String(c&&typeof c==='object'?(c.v??''):(c??''));const bold=(c,hd)=>hd||!!(c&&typeof c==='object'&&c.b);
+  const toks=t=>String(t).split(/\s+/).flatMap(w=>w.split(/(?<=[-\/])(?=.)/)).filter(Boolean);
+  const cols=b.w.map((_,j)=>[...(b.head?[[b.head[j],1]]:[]),...b.rows.map(r=>[r[j],0])]);
+  const minAt=pt=>cols.map(cs=>{let m=0;for(const[c,hd]of cs){const B=bold(c,hd);for(const k of toks(txt(c)))m=Math.max(m,meas(k,B,pt))}return m+PAD});
+  let pt=f0,mn=minAt(pt);if(mn.every((m,j)=>m<=d[j]+1e-6))return{ws:d,font:f0,mn,asli:1};
+  while(mn.reduce((a,x)=>a+x,0)>TW&&pt>6.5){pt=Math.max(6.5,pt-0.5);mn=minAt(pt)}
+  const sm=mn.reduce((a,x)=>a+x,0);let ws;
+  if(sm>=TW)ws=mn.map(x=>x/sm*TW);
+  else{const ex=TW-sm;const g=d.map((x,j)=>Math.max(0,x-mn[j]));const gs=g.reduce((a,x)=>a+x,0);ws=mn.map((x,j)=>x+(gs>0?ex*g[j]/gs:ex/mn.length))}
+  return{ws,font:pt,mn}}
+function tblMeasCanvas(){const cv=document.createElement('canvas').getContext('2d');return(t,B,pt)=>{cv.font=`${B?'bold ':''}100px "Times New Roman", Times, "Liberation Serif", serif`;return cv.measureText(t).width/100*pt*0.3528}}
 async function makeDocx(M){
   await loadJS('lib/jszip.min.js');const kop=await kopImg();
   const LT=M.paper==='letter';const PW=LT?12240:11906,PH=LT?15840:16838,ML=1440,MR=1080,TW=PW-ML-MR;
@@ -738,11 +753,12 @@ async function makeDocx(M){
   const segs=(ss,o={})=>(typeof ss==='string'?[{t:ss}]:ss).map(x=>run(x.t,{...o,b:o.b||x.b,i:o.i||x.i,col:x.col})).join('');
   const par=(ss,o={})=>`<w:p><w:pPr>${o.keep?'<w:keepNext/>':''}${o.pb?'<w:pageBreakBefore/>':''}<w:spacing w:before="${o.before||0}" w:after="${o.after??80}"/>${o.ind!=null?`<w:ind w:left="${o.ind}" w:hanging="${o.hang||0}"/>`:''}${o.al?`<w:jc w:val="${o.al}"/>`:''}</w:pPr>${segs(ss,o)}</w:p>`;
   const FILL={ok:'D9EAD3',bad:'F4CCCC',low:'F4CCCC',grp:'EDEDED'};
-  const tbl=(b)=>{const tot=b.w.reduce((a,x)=>a+x,0);const ws=b.w.map(x=>Math.floor(x/tot*TW));const sz=(b.font||9)*2;const kt=b.rows.length<=18;
+  const tbl=(b)=>{const F=tblFit(b,TW/56.7,MEAS);const tot=b.w.reduce((a,x)=>a+x,0);const ws=F.font===(b.font||9)&&F.ws.every((x,j)=>Math.abs(x-b.w[j]/tot*TW/56.7)<1e-6)?b.w.map(x=>Math.floor(x/tot*TW)):F.ws.map(x=>Math.floor(x*56.7));const sz=Math.round(F.font*2);const kt=b.rows.length<=18;
     const cell=(c,ci,hd,kp)=>{const o=c&&typeof c==='object'?c:{v:c};const f=hd?'D9EAD3':FILL[o.s];const al=hd?'center':({l:'left',r:'right',c:'center'})[(b.al||[])[ci]||'l'];
       return`<w:tc><w:tcPr><w:tcW w:w="${ws[ci]}" w:type="dxa"/>${f?`<w:shd w:val="clear" w:color="auto" w:fill="${f}"/>`:''}<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr>${kp?'<w:keepNext/>':''}<w:spacing w:before="0" w:after="0"/><w:jc w:val="${al}"/></w:pPr>${run(o.v??'',{b:hd||o.b,sz})}</w:p></w:tc>`};
     return`<w:tbl><w:tblPr><w:tblW w:w="${TW}" w:type="dxa"/><w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(k=>`<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="20" w:type="dxa"/><w:left w:w="60" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${ws.map(x=>`<w:gridCol w:w="${x}"/>`).join('')}</w:tblGrid>`
       +(b.head?`<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>${b.head.map((h,i)=>cell(h,i,1,1)).join('')}</w:tr>`:'')+b.rows.map((r,ri)=>`<w:tr><w:trPr><w:cantSplit/>${b.rh?`<w:trHeight w:val="${b.rh}"/>`:''}</w:trPr>${r.map((c,i)=>cell(c,i,0,kt&&ri<b.rows.length-1)).join('')}</w:tr>`).join('')+'</w:tbl>'+par('',{after:80})};
+  const MEAS=tblMeasCanvas();
   const kvTbl=rows=>{const ws=[2700,300,TW-3000];const c=(w,ls,b)=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr>${(Array.isArray(ls)?ls:[ls]).map(l=>par(String(l??'')||'–',{after:0,b})).join('')}</w:tc>`;
     return`<w:tbl><w:tblPr><w:tblW w:w="${TW}" w:type="dxa"/><w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(k=>`<w:${k} w:val="nil"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${ws.map(x=>`<w:gridCol w:w="${x}"/>`).join('')}</w:tblGrid>${rows.map(([k,v])=>`<w:tr>${c(ws[0],k)}${c(ws[1],':')}${c(ws[2],v)}</w:tr>`).join('')}</w:tbl>`+par('',{after:60})};
   let body='';
@@ -796,10 +812,11 @@ async function makePdf(M){
     else if(b.t==='bul')b.items.forEach((it,k)=>{doc.setFont('times','normal');doc.setFontSize(11);need(doc.splitTextToSize(TX(it.map(x=>x.t).join('')),TW-10).length*5.2);doc.setFont('times','normal');doc.setFontSize(11);doc.text(b.num?(k+1)+'.':'•',ML+6,y+3.9);rich(it,ML+10,TW-10,11,5.2);y+=.6});
     else if(b.t==='kv'){b.rows.forEach(([k,v])=>{doc.setFont('times','normal');doc.setFontSize(11);const vs=(Array.isArray(v)?v:[v]).flatMap(l=>doc.splitTextToSize(TX(l||'–'),TW-51));need(vs.length*5.2);doc.setFont('times','normal');doc.setFontSize(11);doc.text(TX(k),ML+2,y+3.9);doc.text(':',ML+48,y+3.9);vs.forEach((l,i)=>doc.text(l,ML+51,y+3.9+i*5.2));y+=vs.length*5.2});y+=3}
     else if(b.t==='pb'){doc.addPage();y=TOP}
-    else if(b.t==='table'){const tot=b.w.reduce((a,x)=>a+x,0);const cs={};b.w.forEach((x,i)=>cs[i]={cellWidth:x/tot*TW,halign:({l:'left',r:'right',c:'center'})[(b.al||[])[i]||'l']});
+    else if(b.t==='table'){const tot=b.w.reduce((a,x)=>a+x,0);const PM=(t,B,pt)=>{doc.setFont('times',B?'bold':'normal');doc.setFontSize(pt);return doc.getTextWidth(TX(t))};const F=tblFit(b,TW,PM);const fs=F.font;const cs={};b.w.forEach((x,i)=>cs[i]={cellWidth:F.ws[i],halign:({l:'left',r:'right',c:'center'})[(b.al||[])[i]||'l']});
+      const HB=(t,i,B)=>{t=TX(t);if(F.asli)return t;return t.split(/(\s+)/).map(w=>{if(!w.trim()||!/[-\/]./.test(w))return w;doc.setFont('times',B?'bold':'normal');doc.setFontSize(fs);return doc.getTextWidth(w)+2.0>F.ws[i]?w.replace(/([-\/])(?=.)/g,'$1\n'):w}).join('')};
       if(b.rows.length<=18)need((b.rows.length+(b.head?1.5:0))*5.4);
-      doc.autoTable({startY:y,margin:{left:ML,right:MR,top:TOP,bottom:PH-BOT},head:b.head?[b.head.map(TX)]:undefined,body:b.rows.map(r=>r.map(c=>TX(c&&typeof c==='object'?c.v:c))),theme:'grid',
-        styles:{font:'times',fontSize:b.font||9,cellPadding:1,lineColor:[0,0,0],lineWidth:.15,textColor:0,valign:'middle',overflow:'linebreak'},headStyles:{fillColor:[217,234,211],textColor:0,fontStyle:'bold',halign:'center'},bodyStyles:b.rh?{minCellHeight:b.rh/56.7}:{},columnStyles:cs,rowPageBreak:'avoid',
+      doc.autoTable({startY:y,margin:{left:ML,right:MR,top:TOP,bottom:PH-BOT},head:b.head?[b.head.map((h,i)=>HB(h,i,1))]:undefined,body:b.rows.map(r=>r.map((c,i)=>HB(c&&typeof c==='object'?c.v:c,i,c&&typeof c==='object'&&c.b))),theme:'grid',
+        styles:{font:'times',fontSize:fs,cellPadding:1,lineColor:[0,0,0],lineWidth:.15,textColor:0,valign:'middle',overflow:'linebreak'},headStyles:{fillColor:[217,234,211],textColor:0,fontStyle:'bold',halign:'center'},bodyStyles:b.rh?{minCellHeight:b.rh/56.7}:{},columnStyles:cs,rowPageBreak:'avoid',
         didParseCell:d=>{if(d.section!=='body')return;const c=b.rows[d.row.index][d.column.index];if(c&&typeof c==='object'){if(c.b)d.cell.styles.fontStyle='bold';if(FILL[c.s])d.cell.styles.fillColor=FILL[c.s]}}});
       y=doc.lastAutoTable.finalY+4}
     else if(b.t==='sign'){need(58);doc.setFont('times','normal');doc.setFontSize(11);doc.text(TX(`${b.kota?b.kota+', ':''}${b.tgl}`),ML+TW,y+4,{align:'right'});y+=7;

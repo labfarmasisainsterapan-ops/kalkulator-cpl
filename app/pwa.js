@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '3.5-3f5ba35';
+  var VERSION = '3.6-8f0d232';
   var IS_FILE = location.protocol === 'file:';
   var DAY = 864e5, REMIND_AFTER = 7 * DAY, SNOOZE = 3 * DAY;
   var $ = function (id) { return document.getElementById(id); };
