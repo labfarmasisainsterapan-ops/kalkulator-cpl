@@ -744,25 +744,37 @@ function tblFit(b,TW,meas){const tot=b.w.reduce((a,x)=>a+x,0);const d=b.w.map(x=
   if(sm>=TW)ws=mn.map(x=>x/sm*TW);
   else{const ex=TW-sm;const g=d.map((x,j)=>Math.max(0,x-mn[j]));const gs=g.reduce((a,x)=>a+x,0);ws=mn.map((x,j)=>x+(gs>0?ex*g[j]/gs:ex/mn.length))}
   return{ws,font:pt,mn}}
+/* Halaman mendatar otomatis: tabel yang di halaman tegak baru muat dengan huruf < 7 pt (atau tidak muat sama sekali)
+   dicetak di halaman mendatar, bersama judul bagian tepat di atasnya dan blok-blok berikutnya sampai judul bagian utama
+   berikutnya. Tabel yang sudah muat tidak mengubah apa pun. */
+function tblLand(b,TWp,meas){if(b.t!=='table'||!b.w||!b.w.length)return false;const F=tblFit(b,TWp,meas);return !F.asli&&(F.font<7||F.ws.some((x,j)=>x+1e-6<F.mn[j]))}
+function tblPlan(M,meas,TWp){const L=M.map(b=>tblLand(b,TWp,meas));const o=M.map(()=>'p');
+  for(let i=0;i<M.length;i++){if(!L[i]||o[i]==='l')continue;let s=i;
+    while(s>0&&(M[s-1].t==='h'||M[s-1].t==='h2'||(M[s-1].t==='p'&&s===i&&String((M[s-1].segs||[]).map(x=>x.t).join('')).length<160)))s--;
+    let e=i;while(e+1<M.length&&!['h','pb','sign','title'].includes(M[e+1].t)&&!(M[e+1].t==='table'&&!L[e+1]))e++;
+    for(let k=s;k<=e;k++)o[k]='l'}
+  return o}
 function tblMeasCanvas(){const cv=document.createElement('canvas').getContext('2d');return(t,B,pt)=>{cv.font=`${B?'bold ':''}100px "Times New Roman", Times, "Liberation Serif", serif`;return cv.measureText(t).width/100*pt*0.3528}}
 async function makeDocx(M){
   await loadJS('lib/jszip.min.js');const kop=await kopImg();
   const LT=M.paper==='letter';const PW=LT?12240:11906,PH=LT?15840:16838,ML=1440,MR=1080,TW=PW-ML-MR;
-  const kopW=TW*635,kopH=kop?Math.round(kopW*kop.h/kop.w):0;const kopTw=Math.round(kopH/635);
+  const kopW=TW*635,kopH=kop?Math.round(kopW*kop.h/kop.w):0;const kopTw=Math.round(kopH/635);const top=kop?437+kopTw+260:1134;
   const run=(t,o={})=>`<w:r><w:rPr>${o.b?'<w:b/>':''}${o.i?'<w:i/>':''}${o.u?'<w:u w:val="single"/>':''}${o.col?`<w:color w:val="${o.col}"/>`:''}${o.sz?`<w:sz w:val="${o.sz}"/><w:szCs w:val="${o.sz}"/>`:''}</w:rPr><w:t xml:space="preserve">${XE(t)}</w:t></w:r>`;
   const segs=(ss,o={})=>(typeof ss==='string'?[{t:ss}]:ss).map(x=>run(x.t,{...o,b:o.b||x.b,i:o.i||x.i,col:x.col})).join('');
   const par=(ss,o={})=>`<w:p><w:pPr>${o.keep?'<w:keepNext/>':''}${o.pb?'<w:pageBreakBefore/>':''}<w:spacing w:before="${o.before||0}" w:after="${o.after??80}"/>${o.ind!=null?`<w:ind w:left="${o.ind}" w:hanging="${o.hang||0}"/>`:''}${o.al?`<w:jc w:val="${o.al}"/>`:''}</w:pPr>${segs(ss,o)}</w:p>`;
   const FILL={ok:'D9EAD3',bad:'F4CCCC',low:'F4CCCC',grp:'EDEDED'};
-  const tbl=(b)=>{const F=tblFit(b,TW/56.7,MEAS);const tot=b.w.reduce((a,x)=>a+x,0);const ws=F.font===(b.font||9)&&F.ws.every((x,j)=>Math.abs(x-b.w[j]/tot*TW/56.7)<1e-6)?b.w.map(x=>Math.floor(x/tot*TW)):F.ws.map(x=>Math.floor(x*56.7));const sz=Math.round(F.font*2);const kt=b.rows.length<=18;
+  const tbl=(b,tw=TW)=>{const F=tblFit(b,tw/56.7,MEAS);const tot=b.w.reduce((a,x)=>a+x,0);const ws=F.font===(b.font||9)&&F.ws.every((x,j)=>Math.abs(x-b.w[j]/tot*tw/56.7)<1e-6)?b.w.map(x=>Math.floor(x/tot*tw)):F.ws.map(x=>Math.floor(x*56.7));const sz=Math.round(F.font*2);const kt=b.rows.length<=18;
     const cell=(c,ci,hd,kp)=>{const o=c&&typeof c==='object'?c:{v:c};const f=hd?'D9EAD3':FILL[o.s];const al=hd?'center':({l:'left',r:'right',c:'center'})[(b.al||[])[ci]||'l'];
       return`<w:tc><w:tcPr><w:tcW w:w="${ws[ci]}" w:type="dxa"/>${f?`<w:shd w:val="clear" w:color="auto" w:fill="${f}"/>`:''}<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr>${kp?'<w:keepNext/>':''}<w:spacing w:before="0" w:after="0"/><w:jc w:val="${al}"/></w:pPr>${run(o.v??'',{b:hd||o.b,sz})}</w:p></w:tc>`};
-    return`<w:tbl><w:tblPr><w:tblW w:w="${TW}" w:type="dxa"/><w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(k=>`<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="20" w:type="dxa"/><w:left w:w="60" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${ws.map(x=>`<w:gridCol w:w="${x}"/>`).join('')}</w:tblGrid>`
+    return`<w:tbl><w:tblPr><w:tblW w:w="${tw}" w:type="dxa"/><w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(k=>`<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="20" w:type="dxa"/><w:left w:w="60" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${ws.map(x=>`<w:gridCol w:w="${x}"/>`).join('')}</w:tblGrid>`
       +(b.head?`<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>${b.head.map((h,i)=>cell(h,i,1,1)).join('')}</w:tr>`:'')+b.rows.map((r,ri)=>`<w:tr><w:trPr><w:cantSplit/>${b.rh?`<w:trHeight w:val="${b.rh}"/>`:''}</w:trPr>${r.map((c,i)=>cell(c,i,0,kt&&ri<b.rows.length-1)).join('')}</w:tr>`).join('')+'</w:tbl>'+par('',{after:80})};
   const MEAS=tblMeasCanvas();
   const kvTbl=rows=>{const ws=[2700,300,TW-3000];const c=(w,ls,b)=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr>${(Array.isArray(ls)?ls:[ls]).map(l=>par(String(l??'')||'–',{after:0,b})).join('')}</w:tc>`;
     return`<w:tbl><w:tblPr><w:tblW w:w="${TW}" w:type="dxa"/><w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(k=>`<w:${k} w:val="nil"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${ws.map(x=>`<w:gridCol w:w="${x}"/>`).join('')}</w:tblGrid>${rows.map(([k,v])=>`<w:tr>${c(ws[0],k)}${c(ws[1],':')}${c(ws[2],v)}</w:tr>`).join('')}</w:tbl>`+par('',{after:60})};
-  let body='';
+  let body='';const TWL=PH-ML-MR;const OR=tblPlan(M,MEAS,TW/56.7);let ORI='p';
+  const sect=o=>`<w:sectPr>${kop?'<w:headerReference w:type="default" r:id="rIdH"/>':''}<w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="${o==='l'?PH:PW}" w:h="${o==='l'?PW:PH}"${o==='l'?' w:orient="landscape"':''}/><w:pgMar w:top="${top}" w:right="${MR}" w:bottom="1000" w:left="${ML}" w:header="437" w:footer="400" w:gutter="0"/></w:sectPr>`;
   M.forEach((b,bi)=>{const nx=M[bi+1];
+    if(OR[bi]!==ORI){body+=`<w:p><w:pPr><w:spacing w:before="0" w:after="0"/>${sect(ORI)}</w:pPr></w:p>`;ORI=OR[bi]}
     if(b.t==='title')body+=par([{t:b.text,b:1,u:!b.small}].map(x=>x),{sz:b.small?24:26,al:'center',after:200,b:1,u:!b.small});
     else if(b.t==='h')body+=par(b.text,{b:1,sz:22,before:200,after:80,keep:1});
     else if(b.t==='h2')body+=par(b.text,{b:1,sz:22,before:80,after:60,keep:1,ind:200});
@@ -770,7 +782,7 @@ async function makeDocx(M){
     else if(b.t==='note')body+=par(b.text,{sz:18,i:1,after:100});
     else if(b.t==='bul')b.items.forEach((it,k)=>{body+=par([{t:(b.num?(k+1)+'.':'•')+'\t'},...it],{sz:22,after:40,ind:567,hang:284})});
     else if(b.t==='kv')body+=kvTbl(b.rows);
-    else if(b.t==='table')body+=tbl(b);
+    else if(b.t==='table')body+=tbl(b,ORI==='l'?TWL:TW);
     else if(b.t==='pb')body+=par('',{pb:1,after:0});
     else if(b.t==='sign'){const w=TW/2;const bd=['top','left','bottom','right','insideH','insideV'].map(k=>`<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('');
       const cl=(ls,o={})=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.f?'<w:shd w:val="clear" w:color="auto" w:fill="D9EAD3"/>':''}<w:vAlign w:val="${o.va||'center'}"/></w:tcPr>${ls.map(l=>par(l,{al:'center',after:0,b:o.b,sz:20,keep:1})).join('')}</w:tc>`;
@@ -779,8 +791,7 @@ async function makeDocx(M){
         +`<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="1500"/></w:trPr>${cl([''])}${cl([''])}</w:tr>`
         +`<w:tr><w:trPr><w:cantSplit/></w:trPr>${cl([...b.dosen.map(d=>d||'(..............................)'),...(b.nidn?['NIDN/NIP '+b.nidn]:[])],{b:0})}${cl([b.kaprodi||'(..............................)',...(b.nidnk?['NIDN/NIP '+b.nidnk]:[])])}</w:tr></w:tbl>`}});
   const W='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
-  const top=kop?437+kopTw+260:1134;
-  const doc=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${body}<w:sectPr>${kop?'<w:headerReference w:type="default" r:id="rIdH"/>':''}<w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="${PW}" w:h="${PH}"/><w:pgMar w:top="${top}" w:right="${MR}" w:bottom="1000" w:left="${ML}" w:header="437" w:footer="400" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const doc=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${body}${sect(ORI)}</w:body></w:document>`;
   const hdr=kop?`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${W}><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${kopW}" cy="${kopH}"/><wp:docPr id="1" name="Kop surat"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="kop"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdK"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${kopW}" cy="${kopH}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:hdr>`:'';
   const foot=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ${W}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>${run(`${M.foot||'Rekapitulasi '+(st.id.mk||'')} – halaman `,{sz:16})}<w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t>1</w:t></w:r><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`;
   const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="id-ID"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="252" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`;
@@ -794,15 +805,19 @@ async function makeDocx(M){
 async function makePdf(M){
   await loadJS('lib/jspdf.umd.min.js');await loadJS('lib/jspdf.plugin.autotable.min.js');const kop=await kopImg();
   const LT=M.paper==='letter';const doc=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:LT?'letter':'a4'});
-  const PW=LT?215.9:210,PH=LT?279.4:297,ML=25.4,MR=19,TW=PW-ML-MR,BOT=PH-16;const kh=kop?TW*kop.h/kop.w:0;const TOP=kop?7.7+kh+5:18;let y=TOP;
+  let PW=LT?215.9:210,PH=LT?279.4:297;const ML=25.4,MR=19;let TW=PW-ML-MR,BOT=PH-16;const PW0=PW,PH0=PH,TW0=TW;const kh=kop?TW0*kop.h/kop.w:0;const TOP=kop?7.7+kh+5:18;let y=TOP;
   const TX=v=>String(v??'').replace(/≥/g,'>=').replace(/≤/g,'<=').replace(/Σ/g,'jumlah').replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/…/g,'...').replace(/→/g,'->');
+  const FMT=LT?'letter':'a4';let ORI='p';const _ap=doc.addPage.bind(doc);let LSU=false;doc.addPage=(...a)=>a.length?_ap(...a):LSU?_ap(FMT,ORI):_ap();
+  const setOri=o=>{ORI=o;if(o==='l')LSU=true;PW=o==='l'?PH0:PW0;PH=o==='l'?PW0:PH0;TW=PW-ML-MR;BOT=PH-16};
   const need=h=>{if(y+h>BOT){doc.addPage();y=TOP}};
   const FILL={ok:[217,234,211],bad:[244,204,204],low:[244,204,204],grp:[237,237,237]};
   const rich=(ss,x,w,sz,lh)=>{ss=typeof ss==='string'?[{t:ss}]:ss;const words=[];ss.forEach(s=>String(TX(s.t)).split(/(\s+)/).forEach(t=>{if(t)words.push({t,b:s.b,i:s.i,col:s.col})}));
     const style=wd=>doc.setFont('times',wd.b&&wd.i?'bolditalic':wd.b?'bold':wd.i?'italic':'normal');doc.setFontSize(sz);
     const lines=[[]];let cw=0;for(const wd of words){style(wd);const ww=doc.getTextWidth(wd.t);if(cw+ww>w&&/\S/.test(wd.t)&&lines[lines.length-1].length){lines.push([]);cw=0}if(!lines[lines.length-1].length&&!/\S/.test(wd.t))continue;lines[lines.length-1].push({...wd,ww});cw+=ww}
     need(lines.length*lh);for(const ln of lines){let cx=x;for(const wd of ln){style(wd);if(wd.col)doc.setTextColor(136);doc.text(wd.t,cx,y+lh*.75);doc.setTextColor(0);cx+=wd.ww}y+=lh}};
+  const PMo=(t,B,pt)=>{doc.setFont('times',B?'bold':'normal');doc.setFontSize(pt);return doc.getTextWidth(TX(t))};const OR=tblPlan(M,PMo,TW0);
   M.forEach((b,bi)=>{const nx=M[bi+1];
+    if(OR[bi]!==ORI){setOri(OR[bi]);if(y===TOP)doc.deletePage(doc.getNumberOfPages());doc.addPage();y=TOP}
     if(b.t==='title'){need(14);doc.setFont('times','bold');doc.setFontSize(b.small?12:13);doc.text(TX(b.text),PW/2,y+5,{align:'center'});if(!b.small){const w=doc.getTextWidth(TX(b.text));doc.setLineWidth(.3);doc.line(PW/2-w/2,y+6,PW/2+w/2,y+6)}y+=11}
     else if(b.t==='h'){const tb=nx&&nx.t==='table'&&nx.rows.length<=18?(nx.rows.length+1.5)*5.2:30;need(8+tb);doc.setFont('times','bold');doc.setFontSize(11);doc.text(TX(b.text),ML,y+5);y+=8}
     else if(b.t==='h2'){const tb=nx&&nx.t==='table'&&nx.rows.length<=18?(nx.rows.length+1.5)*5.2:26;need(8+tb);doc.setFont('times','bold');doc.setFontSize(11);doc.text(TX(b.text),ML+3.5,y+4.5);y+=7}
@@ -823,7 +838,7 @@ async function makePdf(M){
       const w=TW/2;doc.setLineWidth(.15);doc.setFillColor(217,234,211);doc.rect(ML,y,w,11,'FD');doc.rect(ML+w,y,w,11,'FD');doc.rect(ML,y+11,w,26);doc.rect(ML+w,y+11,w,26);const nl=Math.max(b.dosen.length+(b.nidn?1:0),1+(b.nidnk?1:0));doc.rect(ML,y+37,w,nl*5+3);doc.rect(ML+w,y+37,w,nl*5+3);
       doc.setFont('times','bold');doc.text('Dosen Pengampu',ML+w/2,y+6.8,{align:'center'});doc.text('Mengetahui,',ML+w*1.5,y+4.6,{align:'center'});doc.text(TX(`Ketua Program Studi ${b.prodi||''}`),ML+w*1.5,y+9.4,{align:'center'});
       doc.setFont('times','normal');[...b.dosen.map(d=>d||'(..............................)'),...(b.nidn?['NIDN/NIP '+b.nidn]:[])].forEach((l,i)=>doc.text(TX(l),ML+w/2,y+41.5+i*5,{align:'center'}));[b.kaprodi||'(..............................)',...(b.nidnk?['NIDN/NIP '+b.nidnk]:[])].forEach((l,i)=>doc.text(TX(l),ML+w*1.5,y+41.5+i*5,{align:'center'}));y+=40+nl*5}});
-  const np=doc.getNumberOfPages();for(let i=1;i<=np;i++){doc.setPage(i);if(kop)doc.addImage(kop.src,kop.png?'PNG':'JPEG',ML,7.7,TW,kh,'kop','FAST');doc.setFont('times','normal');doc.setFontSize(8);doc.setTextColor(90);doc.text(TX(`${M.foot||'Rekapitulasi '+(st.id.mk||'')} – halaman ${i} dari ${np}`),PW-MR,PH-8,{align:'right'});doc.setTextColor(0)}
+  const np=doc.getNumberOfPages();for(let i=1;i<=np;i++){doc.setPage(i);const LS=doc.internal.pageSize.getWidth()>doc.internal.pageSize.getHeight();const pw=LS?PH0:PW0,ph=LS?PW0:PH0;if(kop)doc.addImage(kop.src,kop.png?'PNG':'JPEG',pw>ph?(pw-TW0)/2:ML,7.7,TW0,kh,'kop','FAST');doc.setFont('times','normal');doc.setFontSize(8);doc.setTextColor(90);doc.text(TX(`${M.foot||'Rekapitulasi '+(st.id.mk||'')} – halaman ${i} dari ${np}`),pw-MR,ph-8,{align:'right'});doc.setTextColor(0)}
   return doc.output('blob')}
 async function doReport(kind){const el=$('repMsg');el.textContent='Menyusun laporan…';
   try{const awal=st.repFmt==='awal';const M=awal?reportModelAwal():reportModel();const blob=kind==='docx'?await makeDocx(M):await makePdf(M);const nm=`Rekap_Ketercapaian_CPMK_${fileBase()}${st.id.kelas?'_'+st.id.kelas.replace(/\s+/g,''):''}${awal?'_format_awal':''}.${kind}`;await saveFile(nm,blob,el)}
