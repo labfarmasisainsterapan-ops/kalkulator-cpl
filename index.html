@@ -147,9 +147,11 @@
   <div class="row">
    <label style="flex:1 1 16em">Mahasiswa untuk contoh perhitungan (bagian C)<select id="exStud"></select></label>
    <label style="flex:0 0 auto;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="kopOn" style="width:22px;min-height:22px"> Pakai kop surat</label>
+   <label style="flex:0 1 20em">Versi kop<select id="kopPilih"><option value="auto">Otomatis dari semester dan tahun akademik</option><option value="ganjil2526">2025/2026 Ganjil – tanpa fakultas</option><option value="genap2526">2025/2026 Genap – dengan Fakultas Ilmu Kesehatan</option></select></label>
    <label class="filebtn">Ganti gambar kop<input type="file" id="kopFile" accept="image/png,image/jpeg"></label>
    <button id="kopReset">Kop bawaan UFDK</button>
   </div>
+  <p class="note" id="kopInfo" style="margin:8px 0 0"></p>
   <img id="kopPrev" alt="Pratinjau kop surat" style="max-width:100%;max-height:90px;margin-top:10px;background:#fff;border:1px solid var(--line)">
   <h3>Analisis otomatis</h3>
   <p class="note">Faktor pendukung/penyebab, tindak lanjut, rekomendasi, dan interpretasi tabel disusun dari data nilai dengan aturan tetap. Draf ini menunjukkan <em>di mana</em> masalahnya menurut angka, bukan mengapa; lengkapi dengan pengamatan Bapak/Ibu.</p>
