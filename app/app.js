@@ -2941,4 +2941,76 @@ UX2_GUIDE.template={todo:['Pastikan mata kuliah yang aktif sudah benar (menu kir
 XT_IDS.push('template');XT_PAGE.template=xPageTp;
 {const s=document.createElement('style');s.textContent='.tp-tab td{vertical-align:middle}.tp-tab td.tp-btn{white-space:nowrap}.tp-tab td:first-child{min-width:12em}';document.head.append(s)}
 
+/* ---------- Format dokumen kosong (Word) ----------
+ * Model dokumen dibangun oleh fungsi aslinya pada keadaan contoh sementara (bukan data pengguna),
+ * lalu dikosongkan: label dan judul kolom dipertahankan, isian diganti titik-titik.
+ * `st` dan `R` dikembalikan segera setelah model selesai dibuat (sinkron); save() dipanggil ulang
+ * agar yang tersimpan tetap data pengguna. */
+const FK_DOT='..............................';
+function fkState(key){const p=structuredClone(PRESETS[key]);delete p.idp;
+  const o=libNorm({...base,...p,id:{...ID_DEF,pt:st.id.pt,prodi:st.id.prodi,mk:'',kode:'',sks:'',smt:'',ta:'',kelas:'',dosen:'',nidn:'',kaprodi:'',nidnk:'',kota:'',tgl:''},kop:st.kop,tl:{},tj:{},rek:[],contoh:'',raw:{},paste:''});
+  return o}
+function fkWith(key,fn){const k=st,kr=R;let out;try{st=fkState(key);st.rps=rpsFromPreset(key);R=calc(st);out=fn()}finally{st=k;R=kr;save()}return out}
+function fkCell(c){const v=String(c&&typeof c==='object'?(c.v??''):(c??''));
+  const lab=v.match(/^([A-Za-z][A-Za-z /]{1,30}):\s*/);let nv='';
+  if(lab)nv=lab[1]+': '+FK_DOT;else if(c&&typeof c==='object'&&c.b&&v.length>=3&&v.length<45&&!/\d/.test(v)&&!FK_HASIL.test(v))nv=v;
+  if(c&&typeof c==='object'){const o={...c,v:nv};if(o.s&&o.s!=='grp')delete o.s;return o}return nv}
+const FK_HASIL=/tercapai|lulus|sangat baik|^baik$|cukup|jelek|negatif|revisi|buang|^pakai|sukar|sedang|mudah|berfungsi|sejalan|lemah|reliab|tinggi|rendah/i;
+function fkBlank(M,o={}){const out=[];out.foot=o.foot||'Format kosong';const cap=o.cap!==false;
+  const line={t:'p',segs:[{t:FK_DOT+FK_DOT+FK_DOT}]};
+  for(const b of M){const t=b.t;
+    if(t==='title'){let x=String(b.text||'').trim();if(!x)continue;const i=x.indexOf(' – ');if(i>0&&b.small)x=FK_DOT+' – '+x.slice(i+3);out.push(/\d/.test(x)&&!/^[A-Z\s()\-–/]+$/.test(x)?{...b,text:FK_DOT}:{...b,text:x})}
+    else if(t==='h'||t==='h2'){const x=String(b.text||'');const i=x.indexOf(' – ');out.push({...b,text:i>0?x.slice(0,i)+' – '+FK_DOT:x})}
+    else if(t==='kv')out.push({...b,rows:b.rows.map(r=>[r[0],FK_DOT])});
+    else if(t==='table'){let rows=b.rows.map(r=>r.map(fkCell));
+      if(cap&&rows.length>12){const keep=rows.filter(r=>r.some(c=>String(c&&typeof c==='object'?c.v:c).trim()));const empty=rows.filter(r=>!r.some(c=>String(c&&typeof c==='object'?c.v:c).trim())).slice(0,8);
+        const lastLab=keep.length&&rows.indexOf(keep[keep.length-1])===rows.length-1?[keep.pop()]:[];rows=[...keep.slice(0,6),...empty,...lastLab]}
+      out.push({...b,rows})}
+    else if(t==='p'){const segs=b.segs||[];const txt=segs.map(s=>s.t||'').join('');if(segs.length&&segs.every(s=>s.b)&&txt.length<60&&!/\d/.test(txt))out.push(b);else if(txt.trim()){let n=0;for(let j=out.length-1;j>=0&&out[j]===line;j--)n++;if(n<15)out.push(line)}}
+    else if(t==='note'){const x=String(b.text||'');if(!/\d|contoh/i.test(x))out.push(b)}
+    else if(t==='bul')out.push({...b,items:[0,1,2].map(()=>[{t:FK_DOT+FK_DOT}])});
+    else if(t==='sign')out.push({...b,tgl:FK_DOT,kota:'',dosen:[''],nidn:'',kaprodi:'',nidnk:''});
+    else out.push(b)}
+  return out}
+async function fkRpsBlob(key){const M=fkWith(key,()=>{Object.assign(st.id,{mk:'',kode:'',kaprodi:'',nidnk:'',dosen:'',nidn:''});st.cpmk.forEach(c=>{c.uraian=''});st.subs.forEach(s=>{s.uraian='';s.jenjang=''});const p=st.rps;
+    st.rps={...rpsBlank(),logo:p.logo,kopProdi:p.kopProdi,kopPT:p.kopPT,unitMutu:p.unitMutu,vmProdiJudul:p.vmProdiJudul,vmPTJudul:p.vmPTJudul,visiProdi:p.visiProdi,misiProdi:p.misiProdi,visiPT:p.visiPT,misiPT:p.misiPT,kaprodi:'',koord:'',dosen:'',weeks:(p.weeks||[]).map(w=>({tipe:w.tipe,sub:w.sub,mg:w.mg}))};
+    return rpsModel()});
+  const run=r=>{if(!r||typeof r.t!=='string')return;let x=r.t;
+    if(/^\s*\d+\s*$/.test(x)&&+x<=16)return;
+    if(/^\s*[\d.,]+\s*%?\s*$/.test(x)||/^\s*\d+\s*[-–]\s*\d+\s*$/.test(x)||/^\s*[√✓]\s*$/.test(x))x='';
+    else x=x.replace(/\s*\d+(?:[.,]\d+)?\s*%/g,'');r.t=x};
+  M.forEach(b=>{if(b.t==='tbl')(b.rows||[]).forEach(rw=>(rw.c||[]).forEach(c=>(c.p||[]).forEach(pp=>(pp&&pp.r||[]).forEach(run))))});
+  const blob=await rpsDocx(M);await loadJS('lib/jszip.min.js');const z=await JSZip.loadAsync(blob);
+  for(const n of Object.keys(z.files).filter(n=>/^word\/footer\d*\.xml$/.test(n))){const x=await z.file(n).async('string');z.file(n,x.replace(/>RPS [^<]*? – halaman /g,'>RPS – halaman '))}
+  return z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})}
+function fkDefs(){const D=[];const both=['teori','prak'];
+  const m=(id,t,kinds,fn,o)=>D.push({id,t,kinds,fn,o:o||{}});
+  m('RPS','Rencana Pembelajaran Semester (RPS)',both,null,{rps:1});
+  m('Blueprint_Penilaian','Blueprint penilaian mata kuliah',both,()=>bpModel());
+  m('Naskah_Soal','Naskah soal',both,k=>{const uj=k==='prak'?'UAP':'UTS';const N=xt().ns;N.ujian=uj;N.items[uj]=nsSkeleton(uj);return nsModel('naskah')},{post:(M,k)=>{if(k!=='prak')M.forEach(b=>{if(b.t==='title')b.text=b.text.replace(/\bUTS\b/,'UTS/UAS')})}});
+  m('Kunci_Pedoman_Penskoran','Kunci jawaban dan pedoman penskoran',both,k=>{const uj=k==='prak'?'UAP':'UTS';const N=xt().ns;N.ujian=uj;N.items[uj]=nsSkeleton(uj);return nsModel('kunci')},{post:(M,k)=>{if(k!=='prak')M.forEach(b=>{if(b.t==='title')b.text=b.text.replace(/\bUTS\b/,'UTS/UAS')})}});
+  m('Kartu_Pemetaan_Soal','Kartu pemetaan soal',both,k=>{const uj=k==='prak'?'UAP':'UTS';const N=xt().ns;N.ujian=uj;N.items[uj]=nsSkeleton(uj);return nsModel('kartu')},{post:(M,k)=>{if(k!=='prak')M.forEach(b=>{if(b.t==='title')b.text=b.text.replace(/\bUTS\b/,'UTS/UAS')})}});
+  m('Blanko_Nilai_Pertemuan','Blanko nilai per pertemuan',['prak'],()=>{xt().bl.isi=false;return blFormModel()},{cap:false});
+  m('Logbook_Praktikum','Logbook praktikum',['prak'],()=>blLogModel(),{cap:false});
+  m('Rekapitulasi_Ketercapaian_CPMK','Laporan rekapitulasi ketercapaian CPMK/CPL (format lengkap)',both,()=>{st.paste=sample();return reportModel()});
+  m('Rekapitulasi_Ketercapaian_CPMK_Format_Awal','Laporan rekapitulasi ketercapaian CPMK (format awal)',both,()=>{st.paste=sample();return reportModelAwal()});
+  m('Laporan_Analisis_Butir_Soal','Laporan analisis butir soal',both,k=>{const A=xt().an;A.jenis=k==='prak'?'essay':'pg';A.ujian=k==='prak'?'Responsi':'UAS';anSample();return anModel(anCompute())});
+  m('Laporan_Analisis_Instrumen_Praktikum','Laporan analisis instrumen praktikum',['prak'],()=>{insSample();return insModel(insCompute())});
+  return D}
+async function fkBlob(d,k){if(d.o.rps)return fkRpsBlob(k);const M0=fkWith(k,()=>d.fn(k));const M=fkBlank(M0,{cap:d.o.cap,foot:`Format kosong – ${d.t}`});if(d.o.post)d.o.post(M,k);return makeDocx(M)}
+const fkName=(d,k)=>`Format_Kosong_${d.id}_${k==='prak'?'Praktikum':'Teori'}.docx`;
+function fkPanel(){const D=fkDefs();
+  return`<div class="panel"><h3>Format dokumen kosong (Word)</h3><p class="note">Bentuk dokumen yang dihasilkan aplikasi, tanpa isi: judul, bagian, label, dan judul kolom dipertahankan; isian diganti titik-titik dan baris tabel dikosongkan. Kop mengikuti pengaturan kop di Rekap ketercapaian. Untuk dokumen yang terisi dari data mata kuliah, pakai tombol unduh di halaman masing-masing.</p>
+   <div class="row"><button type="button" class="pri" id="fkAll">Unduh semua (.zip)</button></div>
+   <div class="scroll"><table class="bp-tab tp-tab"><thead><tr><th>Dokumen</th><th>Teori</th><th>Praktikum</th></tr></thead><tbody>
+   ${D.map((d,i)=>`<tr><td><b>${esc(d.t)}</b></td>${['teori','prak'].map(k=>`<td class="tp-btn">${d.kinds.includes(k)?`<button type="button" data-fk="${i}:${k}">Word</button>`:'<span class="note">–</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="note" id="fkMsg"></p></div>`}
+function fkBind(){const D=fkDefs();const msg=()=>$('fkMsg');
+  document.querySelectorAll('#p-template [data-fk]').forEach(b=>b.onclick=async()=>{const[i,k]=b.dataset.fk.split(':');const d=D[+i];msg().textContent='Menyusun dokumen…';b.disabled=true;
+    try{await saveFile(fkName(d,k),await fkBlob(d,k),msg())}catch(e){console.error(e);msg().innerHTML=`<span class="bad">Gagal: ${esc(e.message||e)}</span>`}finally{b.disabled=false}});
+  const all=$('fkAll');if(all)all.onclick=async()=>{all.disabled=true;const fail=[];try{await loadJS('lib/jszip.min.js');const z=new JSZip();let n=0;
+    for(const d of D)for(const k of d.kinds){msg().textContent=`Menyusun ${++n}: ${d.t} (${k==='prak'?'praktikum':'teori'})…`;try{z.file(`${k==='prak'?'Praktikum':'Teori'}/${fkName(d,k)}`,await fkBlob(d,k))}catch(e){console.error(e);fail.push(`${d.t} (${k})`)}}
+    await saveFile('Format_Kosong_Dokumen_Kalkulator_CPL.zip',await z.generateAsync({type:'blob'}),msg());if(fail.length)msg().innerHTML+=` <span class="bad">Tidak terbuat: ${esc(fail.join(', '))}</span>`}
+    catch(e){msg().innerHTML=`<span class="bad">Gagal: ${esc(e.message||e)}</span>`}finally{all.disabled=false}}}
+{const prev=XT_PAGE.template;XT_PAGE.template=function(){prev();const h=xHost('template');if(!h)return;h.insertAdjacentHTML('beforeend',fkPanel());fkBind()}}
+
 }
