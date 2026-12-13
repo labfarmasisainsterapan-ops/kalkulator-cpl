@@ -2859,4 +2859,77 @@ Object.assign(UX2_GUIDE,{
 XT_IDS.push('blueprint','aturan');XT_PAGE.blueprint=xPageBp;XT_PAGE.aturan=xPageAp;
 {const s=document.createElement('style');s.textContent='.bp-wrap{overflow-x:auto}.bp-tab{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0 12px}.bp-tab th,.bp-tab td{border:1px solid var(--line);padding:4px 6px;vertical-align:top;text-align:left}.bp-tab th{background:var(--card)}.bp-tab td.c{text-align:center}.bp-tab .n{text-align:right;white-space:nowrap}.bp-tab tr.bp-first td{border-top:2px solid var(--line)}.bp-tab textarea{width:100%;min-width:14em;font-size:13px}.bp-tab input{width:100%;min-width:6em}.bp-k{max-width:420px}.ap-list{margin:4px 0 0 1em;padding:0}.ap-list li{margin:3px 0}.ap-fix{margin-left:6px;font-size:12px;padding:2px 8px}label.chk{display:flex;gap:8px;align-items:center;margin-top:8px}';document.head.append(s)}
 
+/* ===================== Unduh template kosong (v3.2) =====================
+ * Satu halaman yang mengumpulkan semua template isian. Template lama memakai fungsi yang sudah ada
+ * (rpsTemplate, makeTemplate, blExcel, blFormModel, blLogModel); template analisis (butir, stasiun UAP,
+ * penilaian ganda) baru, dengan format persis seperti yang dibaca halaman analisisnya.
+ */
+function tpItems(uj){return((xt().ns||{}).items||{})[uj]||[]}
+function tpCount(uj,pg){const it=tpItems(uj);if(it.length)return{n:it.length,maks:it.map(x=>xNum(x.skor)||0),src:'naskah soal'};
+  const ex=String(uj).toLowerCase();if(R&&!R.prak&&R.butir&&R.butir[ex]){const n=R.butir[ex].reduce((a,b)=>a+(b.n||0),0);if(n>0)return{n,maks:Array(n).fill(pg?1:20),src:'kisi-kisi'}}
+  return{n:pg?40:5,maks:Array(pg?40:5).fill(pg?1:20),src:'bawaan'}}
+async function tpXlsx(o){await loadJS('lib/exceljs.min.js');const wb=new ExcelJS.Workbook();wb.creator='Kalkulator CPL Farmasi';
+  const fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}});const YEL=fill('FFFFF2CC'),HD=fill('FFD9EAD3');const ln={style:'thin',color:{argb:'FFA6A6A6'}},BD={top:ln,left:ln,bottom:ln,right:ln};const F={name:'Arial',size:10};
+  const D=wb.addWorksheet(o.sheet||'Data',{views:[{state:'frozen',xSplit:o.freeze||2,ySplit:1}]});
+  o.head.forEach((h,j)=>{const c=D.getCell(1,j+1);c.value=h;c.font={...F,bold:true};c.fill=HD;c.border=BD;c.alignment={vertical:'middle',horizontal:'center',wrapText:true};D.getColumn(j+1).width=(o.w&&o.w[j])||(j===0?16:j===1&&o.nama!==false?30:12)});
+  D.getRow(1).height=o.hh||32;
+  for(let r=2;r<=o.rows+1;r++)o.head.forEach((_,j)=>{const c=D.getCell(r,j+1);c.fill=YEL;c.border=BD;c.font=F;c.alignment={horizontal:j<(o.nama===false?1:2)?'left':'center'};if(j===0)c.numFmt='@';
+    if(o.dv&&j>=(o.nama===false?1:2))c.dataValidation=o.dv});
+  const P=wb.addWorksheet('Petunjuk');P.getColumn(1).width=5;P.getColumn(2).width=110;
+  const pc=(r,c,v,f)=>{const x=P.getCell(r,c);x.value=v;x.font={...F,...(f||{})};x.alignment={vertical:'top',wrapText:true}};
+  pc(1,2,o.title,{size:14,bold:true});pc(2,2,`${st.id.mk||'Mata kuliah'}${st.id.kode?' ('+st.id.kode+')':''} · dibuat dari Kalkulator CPL Farmasi`,{italic:true});
+  o.steps.forEach((s,i)=>{pc(i+4,1,(i+1)+'.');pc(i+4,2,s);P.getRow(i+4).height=Math.max(16,Math.ceil(s.length/105)*15)});
+  return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
+const TP_ROWS=60;
+const TP_SAMA='Jangan mengubah urutan kolom dan jangan menambah baris catatan di sheet pertama: setiap baris berisi data dibaca sebagai satu mahasiswa. Sheet pertama harus tetap yang berisi data.';
+async function tpButir(uj,pg){const C=tpCount(uj,pg);const head=['NIM','Nama',...C.maks.map((m,j)=>pg?`S${j+1}`:`Soal ${j+1} (${fmt(m)})`)];
+  return tpXlsx({title:`Template ${pg?'jawaban':'skor'} ${uj} untuk analisis butir soal`,head,rows:TP_ROWS,
+    dv:pg?{type:'list',allowBlank:true,formulae:['"A,B,C,D,E"'],showErrorMessage:false}:{type:'decimal',operator:'between',allowBlank:true,formulae:[0,Math.max(...C.maks)],showErrorMessage:true,errorTitle:'Skor',error:'Skor di luar rentang 0 sampai skor maksimum.'},
+    steps:[pg?`Isi satu baris per mahasiswa: NIM, Nama, lalu HURUF jawaban yang dipilih pada S1 sampai S${C.n} (A–E). Jawaban kosong biarkan kosong.`:`Isi satu baris per mahasiswa: NIM, Nama, lalu skor yang diperoleh pada tiap soal (0 sampai skor maksimum di judul kolom).`,
+      `Jumlah ${pg?'butir':'soal'}: ${C.n} (sumber: ${C.src}). Bila jumlahnya berbeda dengan ujian yang sebenarnya, tambah atau hapus kolom di ujung kanan dengan pola judul yang sama.`,
+      pg?'Kunci jawaban TIDAK diisi di file ini. Ketik kunci di kolom "Kunci jawaban" pada halaman Analisis butir soal setelah impor (mis. ABDCA…).':'Skor maksimum dibaca dari angka dalam kurung di judul kolom, mis. "Soal 1 (20)". Ubah angkanya bila skor maksimum soal berbeda.',
+      TP_SAMA,`Di kalkulator: buka Analisis butir soal, pilih jenis soal "${pg?'Pilihan ganda':'Essay / responsi'}" dan perangkat "${uj}", tekan Impor Excel, lalu tekan Analisis.`,
+      'Analisis butir sebaiknya memakai minimal 30 peserta; di bawah itu angka daya beda dan reliabilitas kurang stabil.']})}
+async function tpUap(){const S=insStations();const s=S.length?S:[1,2,3,4].map(i=>({nama:`Stasiun ${i}`,sub:''}));
+  return tpXlsx({title:'Template skor UAP per stasiun untuk analisis instrumen',head:['NIM','Nama',...s.map(x=>`${x.nama}${x.sub?' – '+x.sub:''} (100)`)],rows:TP_ROWS,hh:44,
+    dv:{type:'decimal',operator:'between',allowBlank:true,formulae:[0,100],showErrorMessage:true,errorTitle:'Skor',error:'Skor stasiun 0–100.'},
+    steps:['Isi satu baris per mahasiswa: NIM, Nama, lalu skor tiap stasiun 0–100 sesuai rubrik stasiun.',
+      S.length?`Urutan stasiun mengikuti Komponen penilaian: ${S.map(x=>`${x.nama} menilai ${x.sub}`).join('; ')}.`:'Komponen penilaian belum mencatat stasiun UAP; empat kolom stasiun disediakan sebagai contoh.',
+      'Sel kosong dihitung 0 oleh kalkulator. Bila mahasiswa tidak mengikuti suatu stasiun, jangan masukkan barisnya.',TP_SAMA,
+      'Di kalkulator: buka Analisis instrumen praktikum, tekan "Impor skor stasiun", lalu tekan Analisis.']})}
+function tpAspek(){const rb=((st.rps||{}).rubrik||[]).find(r=>/kinerja/i.test(r.judul||''));const a=rb?rb.rows.map(x=>String(x.k||'').trim()).filter(Boolean):[];return a.length?{a,src:`baris "${rb.judul}"`}:{a:['Aspek 1','Aspek 2','Aspek 3','Aspek 4'],src:''}}
+async function tpKappa(){const{a,src}=tpAspek();const head=['NIM'];a.forEach(x=>head.push(`${x} A`,`${x} B`));
+  return tpXlsx({title:'Template penilaian ganda untuk kesepakatan antarpenilai (kappa)',head,rows:30,nama:false,freeze:1,hh:58,w:[16,...head.slice(1).map(()=>16)],
+    dv:{type:'whole',operator:'between',allowBlank:true,formulae:[0,4],showErrorMessage:true,errorTitle:'Level rubrik',error:'Isi level rubrik 0–4.'},
+    steps:['Dua penilai (A dan B) menilai mahasiswa yang sama secara terpisah, tanpa melihat skor penilai lain.',
+      'Isi satu baris per mahasiswa: NIM, lalu LEVEL rubrik (bukan nilai 0–100) dari penilai A dan penilai B untuk setiap aspek, berpasangan (aspek A, aspek B).',
+      src?`Nama aspek diambil dari ${src} di RPS. Ganti judul kolom bila aspek yang dinilai ganda berbeda; akhiri judul dengan " A" dan " B".`:'Ganti "Aspek 1" dst. dengan nama aspek rubrik; akhiri judul dengan " A" dan " B".',
+      'Kappa butuh cukup banyak mahasiswa yang dinilai ganda; kalkulator memberi peringatan bila kurang dari 20.',TP_SAMA,
+      'Di kalkulator: buka Analisis instrumen praktikum, tekan "Impor penilaian ganda", lalu tekan Analisis.']})}
+
+function tpDefs(){const prak=!!(R&&R.prak);const uj=prak?['Responsi']:['UTS','UAS'];const D=[];
+  D.push({g:'Perencanaan',t:'Template RPS (Excel)',d:'Uraian capaian, rencana mingguan, ketentuan, dan rubrik. Berisi isian RPS mata kuliah ini bila sudah ada; kode CPL, CPMK, dan Sub-CPMK mengikuti tab Bobot.',hal:'RPS → Impor Excel RPS',b:[['xlsx','Excel',async()=>saveFile(`Template_RPS_${fileBase()}.xlsx`,await rpsTemplate(),$('tpMsg'))]]});
+  D.push({g:'Nilai semester',t:'Blanko nilai berumus (Excel)',d:prak?'Nilai per pertemuan (kinerja, laporan, responsi) dan UAP; kolom nilai akhir dihitung dengan rumus. Baris NIM dan nama kosong.':'Nilai tugas, jumlah jawaban benar UTS/UAS; kolom nilai akhir dihitung dengan rumus. Baris NIM dan nama kosong.',hal:'Rekap ketercapaian → impor',b:[['xlsx','Excel',async()=>{const B=xt().bl;const o=B.isi;await loadJS('lib/exceljs.min.js');B.isi=false;try{await saveFile(xName('Blanko_Nilai','xlsx'),await blExcel(),$('tpMsg'))}finally{B.isi=o}}]]});
+  D.push({g:'Nilai semester',t:'Template impor nilai (Excel)',d:'Format impor nilai tanpa rumus. NIM dan nama terisi bila data Rekap sudah ada.',hal:'Rekap ketercapaian → impor',b:[['xlsx','Excel',async()=>saveFile(`Template_Nilai_${fileBase()}.xlsx`,await makeTemplate(),$('tpMsg'))]]});
+  D.push({g:'Formulir cetak',t:'Blanko nilai per pertemuan',d:prak?'Lembar penilai untuk diisi tangan di laboratorium, satu halaman per pertemuan dan satu untuk UAP.':'Lembar penilai per pertemuan (lebih sesuai untuk praktikum).',hal:'Dicetak',b:['docx','pdf'].map(k=>[k,k==='docx'?'Word':'PDF',()=>{const B=xt().bl;const o=B.isi;B.isi=false;let M;try{M=blFormModel()}finally{B.isi=o}return xSave(M,'Blanko_Nilai_Pertemuan',k,$('tpMsg'))}])});
+  if(prak)D.push({g:'Formulir cetak',t:'Logbook praktikum',d:'Buku catatan mahasiswa per pertemuan: tujuan, alat dan bahan, prosedur, hasil, pembahasan, kesimpulan, nilai kinerja, paraf.',hal:'Dicetak / dibagikan ke mahasiswa',b:['docx','pdf'].map(k=>[k,k==='docx'?'Word':'PDF',()=>xSave(blLogModel(),'Logbook_Praktikum',k,$('tpMsg'))])});
+  uj.forEach(u=>{const pg=!prak&&!/essay|uraian|esai/i.test(Object.entries(((st.rps||{}).bentukSoal)||{}).filter(([k])=>k.endsWith('|'+u.toLowerCase())).map(([,v])=>v).join(' '));
+    const C=tpCount(u,pg);D.push({g:'Analisis setelah ujian',t:`${pg?'Jawaban':'Skor'} ${u} untuk analisis butir (Excel)`,d:`${pg?'Huruf jawaban tiap butir':'Skor tiap soal'}; ${C.n} ${pg?'butir':'soal'} (sumber: ${C.src}).${pg?' Kunci jawaban diketik di aplikasi, bukan di file.':''}`,hal:'Analisis butir soal → Impor Excel',b:[['xlsx','Excel',async()=>saveFile(`Template_Analisis_Butir_${u}_${fileBase()}.xlsx`,await tpButir(u,pg),$('tpMsg'))]]})});
+  if(!prak)D.push({g:'Analisis setelah ujian',t:'Skor essay untuk analisis butir (Excel)',d:'Untuk UTS/UAS berbentuk uraian, kuis, atau tugas bertingkat: skor tiap soal.',hal:'Analisis butir soal → Impor Excel',b:[['xlsx','Excel',async()=>saveFile(`Template_Analisis_Butir_Essay_${fileBase()}.xlsx`,await tpButir('Kuis',false),$('tpMsg'))]]});
+  if(prak){D.push({g:'Analisis setelah ujian',t:'Skor UAP per stasiun (Excel)',d:`Skor 0–100 tiap stasiun; ${insStations().length||4} stasiun sesuai Komponen penilaian.`,hal:'Analisis instrumen praktikum → Impor skor stasiun',b:[['xlsx','Excel',async()=>saveFile(`Template_Skor_UAP_${fileBase()}.xlsx`,await tpUap(),$('tpMsg'))]]});
+    D.push({g:'Analisis setelah ujian',t:'Penilaian ganda untuk kappa (Excel)',d:`Level rubrik dari dua penilai untuk mahasiswa yang sama; ${tpAspek().a.length} aspek.`,hal:'Analisis instrumen praktikum → Impor penilaian ganda',b:[['xlsx','Excel',async()=>saveFile(`Template_Penilaian_Ganda_${fileBase()}.xlsx`,await tpKappa(),$('tpMsg'))]]})}
+  return D}
+function xPageTp(){const h=xHost('template');if(!h)return;const D=tpDefs();const prak=!!(R&&R.prak);const grp=[...new Set(D.map(x=>x.g))];
+  h.innerHTML=`<div class="panel"><p class="note">Template mengikuti mata kuliah aktif (<b>${esc(st.id.mk||'belum diberi nama')}</b>, ${prak?'praktikum':'teori'}): jumlah Sub-CPMK, pertemuan, komponen, bobot, dan jumlah butir diambil dari isian kalkulator. Lengkapi dulu halaman CPMK, Komponen penilaian, dan RPS agar templatenya tepat. ${prak?'Template UTS/UAS muncul bila mata kuliah aktif berjenis teori.':'Template logbook, stasiun UAP, dan kappa muncul bila mata kuliah aktif berjenis praktikum.'}</p><p class="note" id="tpMsg"></p></div>
+   ${grp.map(g=>`<div class="panel"><h3>${esc(g)}</h3><div class="scroll"><table class="bp-tab tp-tab"><thead><tr><th>Template</th><th>Isi</th><th>Dipakai di</th><th>Unduh</th></tr></thead><tbody>
+    ${D.map((x,i)=>x.g!==g?'':`<tr><td><b>${esc(x.t)}</b></td><td>${esc(x.d)}</td><td>${esc(x.hal)}</td><td class="tp-btn">${x.b.map((b,j)=>`<button type="button" data-tp="${i}:${j}"${j===0?' class="pri"':''}>${b[1]}</button>`).join(' ')}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}`;
+  h.querySelectorAll('[data-tp]').forEach(btn=>btn.onclick=async()=>{const[i,j]=btn.dataset.tp.split(':').map(Number);const el=$('tpMsg');el.textContent='Menyusun template…';btn.disabled=true;
+    try{await D[i].b[j][2]()}catch(e){console.error(e);el.innerHTML=`<span class="bad">Template gagal dibuat: ${esc(e.message||e)}</span>`}finally{btn.disabled=false}})}
+
+SHELL_PAGES.splice(SHELL_PAGES.findIndex(p=>p.id==='ringkasan')+1,0,
+ {id:'template',grp:'Mulai',ic:'⇩',t:'Unduh template kosong',crumb:'Mulai',d:'Semua template isian di satu tempat: RPS, blanko nilai, logbook, dan data untuk analisis butir soal dan instrumen praktikum. Isi di Excel atau cetak, lalu impor kembali di halaman yang disebutkan.'});
+UX2_GUIDE.template={todo:['Pastikan mata kuliah yang aktif sudah benar (menu kiri atas).','Unduh template yang diperlukan; template Excel diisi pada sel kuning.','Impor kembali di halaman yang tertulis pada kolom "Dipakai di".'],sys:'Template dibuat ulang dari isian kalkulator setiap kali diunduh, jadi selalu mengikuti bobot dan struktur mata kuliah terbaru.'};
+XT_IDS.push('template');XT_PAGE.template=xPageTp;
+{const s=document.createElement('style');s.textContent='.tp-tab td{vertical-align:middle}.tp-tab td.tp-btn{white-space:nowrap}.tp-tab td:first-child{min-width:12em}';document.head.append(s)}
+
 }
