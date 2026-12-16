@@ -3144,7 +3144,7 @@ const parseSrc=async(buf,name)=>{await loadJS('lib/exceljs.min.js');const wb=new
   return{stu,warn}};
 const parseRoster=t=>{const out=[];
   for(const ln of String(t||'').split(/\r?\n/)){const m=ln.match(/(\d{8,})/);if(!m)continue;const nim=m[1];const rest=ln.slice(m.index+nim.length).trim();
-    const tok=rest.split(/\s+/);let huruf=null;if(tok.length&&/^[A-E][+-]?$/.test(tok[tok.length-1]))huruf=tok.pop();
+    const tok=rest.split(/\s+/);let huruf=null;if(tok.length&&/^([A-E][+-]?|[A-Z]{1,3})$/.test(tok[tok.length-1]))huruf=tok.pop();
     const nums=[];while(tok.length&&/^-?\d+([.,]\d+)?$/.test(tok[tok.length-1]))nums.unshift(parseFloat(tok.pop().replace(',','.')));
     if(!nums.length)continue;const NA=nums[nums.length-1];if(!huruf&&!(ln.includes('\t')&&NA>=0&&NA<=100))continue;if(out.some(o=>o.nim===nim))continue;
     out.push({nim,nama:tok.join(' ').trim(),NA,huruf,comp:nums.length>=6?nums.slice(-6,-1):null})}
@@ -3196,10 +3196,12 @@ const run=()=>{const P=pmS();const cols=pmCols();const W=pmWeights();const warn=
       return{vals,flags}};
     const synth=r=>{if(!r.comp)return null;const[H,Tg,Pr,U,A]=r.comp;const s0={att:A,obj:{},ex:{}};Object.keys(ps).forEach(p=>{s0.obj[p]={lap:Tg,pr:Pr,hd:H};s0.ex[p]=U});return s0};
     let list;if(ros.length){list=ros.map(r=>({nim:r.nim,nama:r.nama||PS.src[r.nim]?.nama||'',NA:r.NA,huruf:r.huruf,comp:r.comp}));
-      const ex=Object.keys(PS.src).filter(n=>!ros.some(r=>r.nim===n));if(ex.length)warn.push(`${ex.length} mahasiswa di data asli tidak ada di daftar resmi dan tidak dimasukkan: ${ex.slice(0,6).map(n=>PS.src[n].nama+' ('+n+')').join(', ')}${ex.length>6?', …':''}.`)}
+}
     else list=Object.values(PS.src).map(s=>({nim:s.nim,nama:s.nama,NA:s.M==null?null:jr(s.M*100+1e-9)/100,huruf:s.grade}));
-    for(const r of list){const s0=PO?synth(r):PS.src[r.nim];if(!s0){warn.push(`${r.nama} (${r.nim}) `+(PO?'tidak punya nilai komponen di daftar; dilewati.':'ada di daftar resmi tetapi tidak ada di data asli; dilewati.'));continue}
-      const z=raw(s0);out.push({nim:r.nim,nama:r.nama,NA:r.NA,huruf:r.huruf,base:z.vals,flags:z.flags})}
+    const synthObj=r=>{if(!r.comp)return null;const[H,Tg,Pr,U,A]=r.comp;const s0={att:A,obj:{},ex:{}};Object.keys(map).forEach(o=>{if(!map[o])return;s0.obj[o]={lap:Tg,pr:Pr,hd:H};s0.ex[o]=U*(mx[o]||0)/100});return s0};
+    PS.skip=[];for(const r of list){let s0=PO?synth(r):PS.src[r.nim];let est=false;if(!s0&&!PO&&r.comp&&r.NA!==0){s0=synthObj(r);est=!!s0}if(!s0){if(r.NA===0){out.push({nim:r.nim,nama:r.nama,NA:0,huruf:r.huruf,base:cols.map(()=>0),flags:['nilai 0 di daftar resmi dan tidak ada di data asli; semua komponen 0']});continue}
+      PS.skip.push({nim:r.nim,nama:r.nama,why:PO?'tidak punya nilai komponen di daftar':'ada di daftar resmi tetapi tidak ada di data asli'});continue}
+      const z=raw(s0);if(est)z.flags.unshift('tidak ada di data asli; dipakai nilai rekap SIAKAD (perkiraan, sama di semua pertemuan)');out.push({nim:r.nim,nama:r.nama,NA:r.NA,huruf:r.huruf,base:z.vals,flags:z.flags,est})}
   }else{
     if(!PS.xl)throw new Error('muat Excel nilai komponen (Tugas, UTS, UAS) lewat tombol "Impor Excel nilai"');mode='teori';
     const K=PS.xl.keys;const need=[...new Set(cols.map(c=>c.kind==='benar'?c.kindName.toLowerCase():/tugas/i.test(c.kindName)?'tugas':c.kindName.toLowerCase()))];const miss=need.filter(k=>!K.includes(k));
@@ -3207,6 +3209,7 @@ const run=()=>{const P=pmS();const cols=pmCols();const W=pmWeights();const warn=
     const ign=['atitude','kehadiran','praktik','laporan','uap'].filter(k=>K.includes(k));if(ign.length)warn.push(`Kolom ${ign.map(k=>XL_LABEL[k]).join(', ')} di Excel tidak punya padanan di mata kuliah ini, jadi tidak ikut dihitung.`);
     warn.push('UTS/UAS diisi jumlah benar = nilai ujian ÷ 100 × jumlah butir Sub-CPMK itu (dibulatkan), karena Excel hanya memuat nilai total ujian. Semua Sub-CPMK pada satu ujian mendapat persentase benar yang sama.');
     const rmap={};ros.forEach(r=>rmap[r.nim]=r);
+    PS.skip=ros.filter(r=>!PS.xl.rows.some(x=>x.nim===r.nim)).map(r=>({nim:r.nim,nama:r.nama,why:'ada di daftar resmi tetapi tidak ada di Excel nilai'}));
     PS.xl.rows.forEach(r=>{const flags=[];const vals=cols.map(c=>{const key=c.kind==='benar'?c.kindName.toLowerCase():/tugas/i.test(c.kindName)?'tugas':c.kindName.toLowerCase();const v=r.c[key];if(v==null){flags.push(`${c.kindName} kosong`);return null}
       return c.kind==='benar'?Math.max(0,Math.min(c.N,Math.round(v/100*c.N))):r2(v)});
       const off=rmap[r.nim];out.push({nim:r.nim,nama:r.nama||off?.nama||'',NA:r.c.na??off?.NA??null,huruf:r.c.huruf||off?.huruf||null,base:vals,flags:[...new Set(flags)]})})}
@@ -3224,7 +3227,8 @@ const run=()=>{const P=pmS();const cols=pmCols();const W=pmWeights();const warn=
     else{z.vals=z.base;z.S=0;z.na=z.naRaw;if(z.NA!=null&&Math.abs(z.na-z.NA)>=0.005)z.flags.push(`beda ${f2(z.na-z.NA)} dari nilai resmi`)}
     z.subs=subOf(cols,W,z.vals);z.subsRaw=subOf(cols,W,z.base);
     if(z.vals.some((v,i)=>v!=null&&cols[i].kind==='benar'&&Math.abs(v-Math.round(v))>1e-9))z.flags.push('jumlah benar berdesimal karena penyesuaian')});
-  PS.res={out,cols,W,mode,cfg,warn,ros:!!ros.length,map:PS.lastMap||{}};return PS.res};
+  const skip=PS.skip||[];PS.skip=[];
+  PS.res={out,cols,W,mode,cfg,warn,ros:!!ros.length,map:PS.lastMap||{},nRos:ros.length,skip,extra:R.prak&&ros.length?Object.keys(PS.src).filter(n=>!ros.some(r=>r.nim===n)).map(n=>({nim:n,nama:PS.src[n].nama})):[]};return PS.res};
 
 /* ---------- catatan metodologi ---------- */
 const noteText=Z=>{const amb=+st.amb||70;const adj=Z.out.filter(z=>Math.abs(z.S)>=0.005);const avgS=adj.length?adj.reduce((a,z)=>a+z.S,0)/adj.length:0;
@@ -3234,6 +3238,7 @@ const noteText=Z=>{const amb=+st.amb||70;const adj=Z.out.filter(z=>Math.abs(z.S)
     :Z.mode==='asli'?`data nilai praktikum per objek dan skor ujian praktik per soal (pemetaan objek: ${Object.entries(Z.map||{}).filter(([,p])=>p).map(([o,p])=>`objek ${o} → P${p}`).join(', ')}). Kinerja diambil dari ${Z.cfg.kin==='praktik'?'nilai praktik per objek':'rata-rata nilai praktik, kehadiran, dan sikap per objek'}, Laporan dari nilai laporan per objek, dan UAP per Sub-CPMK dari jumlah skor soal terkait dibagi skor maksimal × 100`
     :`rekap nilai komponen (Tugas, UTS, UAS) pada ${PS.xl?PS.xl.files.join(', '):'file Excel'}. Jumlah benar UTS/UAS tiap Sub-CPMK diperkirakan dari persentase nilai ujian, sehingga Sub-CPMK yang diuji pada ujian yang sama mendapat persentase benar yang sama`;
   let t=`Nilai komponen Sub-CPMK pada mata kuliah ${st.id.mk||''}${st.id.ta?' TA '+st.id.ta:''} diambil dari ${src}.`;
+  const est=Z.out.filter(z=>z.est);if(est.length)t+=` ${est.length} mahasiswa yang tercantum di daftar resmi tetapi tidak ada di data asli diisi dari nilai rekap SIAKAD-nya (Kehadiran, Tugas, UTS, UAS, Atitude) yang sama untuk semua pertemuan; nilai Sub-CPMK mereka adalah perkiraan.`;
   const imp=Z.out.filter(z=>z.imp&&z.imp.length);if(imp.length){const heads=[...new Set(imp.flatMap(z=>z.imp))];const kinds=[...new Set(heads.map(h=>(Z.cols.find(c=>c.head===h)||{}).kindName).filter(Boolean))];
     t+=` Kolom yang tidak punya data asli (${kinds.join(', ')}; ${heads.length} kolom pada ${imp.length} mahasiswa) diisi perkiraan: pertemuan tanpa objek dengan rata-rata pertemuan lain dari komponen yang sama, dan komponen yang tidak tercatat dengan rata-rata berbobot komponen lain mahasiswa itu pada Sub-CPMK yang sama. Nilai perkiraan ini bukan hasil pengukuran.`}
   if(Z.cfg.samakan&&adj.length)t+=` Agar nilai akhir sama dengan nilai akhir resmi, ${adj.length} dari ${Z.out.length} mahasiswa mendapat satu penyesuaian yang sama besar pada semua komponennya (rata-rata ${f2(avgS)} poin, terbesar ${f2(maxS)} poin; rincian per mahasiswa di sheet "Penyesuaian"). Penyesuaian ini tidak berasal dari skor rubrik, lembar periksa, atau jawaban ujian. Sub-CPMK di bawah ${amb}: ${fRaw} pada data asli, ${fAdj} setelah penyesuaian.`;
@@ -3300,6 +3305,10 @@ const page=()=>{const h=xHost('pemetaan');if(!h)return;const P=pmS();const cols=
   const resHtml=Z?(()=>{const K=Z.out;const sum=R.rows.map((r,i)=>{const sv=K.map(z=>z.subs[i]).filter(v=>v!=null);const avg=sv.length?sv.reduce((a,b)=>a+b,0)/sv.length:0;const p=sv.length?sv.filter(v=>v>=amb).length/sv.length*100:0;return{kode:r.kode,avg,p,ok:avg>=amb&&p>=(+st.pct||75)}});
     const adj=K.filter(z=>Math.abs(z.S)>=0.005).length,mis=K.filter(z=>z.NA!=null&&Math.abs(z.na-z.NA)>=0.005).length;
     return`<div class="panel"><h3>3. Hasil</h3><div class="pm-cards"><div class="pm-card"><span class="note">Mahasiswa</span><b>${K.length}</b><span class="note">${Z.cfg.samakan?`${adj} disesuaikan ke nilai resmi`:'tanpa penyesuaian'}${mis?` · <span class="bad">${mis} belum sama</span>`:''}</span></div>${sum.map(x=>`<div class="pm-card"><span class="note">${esc(x.kode)}</span><b>${f2(x.avg,1)}</b><span class="${x.ok?'ok':'bad'}">${x.ok?'tercapai':'belum tercapai'}</span><div class="note">${f2(x.p,0)}% ≥ ${amb}</div></div>`).join('')}</div>
+     <div class="pm-recon"><b>Kecocokan jumlah mahasiswa.</b> ${Z.ros?`Daftar resmi: ${Z.nRos} · diproses: ${K.length}${Z.skip.length?` · <span class="bad">dilewati: ${Z.skip.length}</span>`:''}${Z.extra.length?` · <span class="warn">di data asli tetapi tidak di daftar resmi: ${Z.extra.length}</span>`:''}.`:`Tanpa daftar resmi: ${K.length} mahasiswa dari data asli.`}
+      ${Z.skip.length?`<div class="note">Dilewati: ${Z.skip.map(x=>`${esc(x.nama||'?')} (${esc(x.nim)}) – ${esc(x.why)}`).join('; ')}.</div>`:''}
+      ${Z.extra.length?`<div class="note">Tidak dimasukkan karena tidak ada di daftar resmi: ${Z.extra.map(x=>`${esc(x.nama)} (${esc(x.nim)})`).join('; ')}.</div>`:''}
+      ${Z.ros&&Z.nRos+Z.extra.length>0?'<div class="note">Bila jumlah di daftar resmi sendiri kurang dari SIAKAD, ada baris PDF yang tidak terbaca: lihat pesan di bawah kotak daftar resmi, lalu lengkapi baris itu secara manual di kotak teks.</div>':''}</div>
      ${Z.warn.length?`<ul class="ap-list">${Z.warn.map(w=>`<li><span class="warn">!</span> ${esc(w)}</li>`).join('')}</ul>`:''}
      <div class="row"><button type="button" class="pri" id="pmImp">Masukkan ke Rekap mata kuliah ini</button><button type="button" id="pmDl">Unduh nilai terisi (.xlsx)</button></div><p class="note" id="pmMsg2"></p>
      <h4>Catatan metodologi (ikut tersimpan di file unduhan)</h4><textarea id="pmNote" rows="6" readonly style="width:100%">${esc(noteText(Z))}</textarea>
@@ -3366,7 +3375,7 @@ SHELL_PAGES.splice(SHELL_PAGES.findIndex(p=>p.id==='rekap')+1,0,
  {id:'pemetaan',grp:'Evaluasi',ic:'⇄',t:'Pemetaan nilai',crumb:'Evaluasi',d:'Ubah data nilai asli (per objek praktikum, skor per soal, atau daftar nilai SIAKAD) menjadi nilai per komponen untuk Rekap ketercapaian, lalu buat format Migrasi Nilai OBE.'});
 UX2_GUIDE.pemetaan={todo:['Muat data nilai asli dan daftar nilai resmi (PDF atau Excel SIAKAD).','Atur pemetaan objek ke pertemuan, lalu tekan Proses.','Periksa kolom Penyesuaian dan catatan, lalu masukkan ke Rekap atau unduh format Migrasi OBE.'],sys:'Penyesuaian ke nilai resmi selalu sama besar untuk semua komponen seorang mahasiswa dan tercatat di file unduhan, supaya tidak tertukar dengan skor asli.'};
 XT_IDS.push('pemetaan');XT_PAGE.pemetaan=page;
-{const s=document.createElement('style');s.textContent='.pm-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 12px}.pm-card{border:1px solid var(--line);border-radius:6px;padding:10px}.pm-card b{display:block;font-size:24px;line-height:1.15}.bp-tab td.bad{color:var(--bad,#b02a14);font-weight:600}#p-pemetaan label.pm-chk{display:flex;flex-direction:row;align-items:flex-start;gap:10px;margin:12px 0}#p-pemetaan label.pm-chk input{width:auto;min-height:0;margin-top:3px;flex:none}';document.head.append(s)}
+{const s=document.createElement('style');s.textContent='.pm-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 12px}.pm-card{border:1px solid var(--line);border-radius:6px;padding:10px}.pm-card b{display:block;font-size:24px;line-height:1.15}.bp-tab td.bad{color:var(--bad,#b02a14);font-weight:600}.pm-recon{border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:0 0 12px}#p-pemetaan label.pm-chk{display:flex;flex-direction:row;align-items:flex-start;gap:10px;margin:12px 0}#p-pemetaan label.pm-chk input{width:auto;min-height:0;margin-top:3px;flex:none}';document.head.append(s)}
 }
 
 }
