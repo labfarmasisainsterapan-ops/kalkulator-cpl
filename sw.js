@@ -1,7 +1,7 @@
 /* Service worker Kalkulator CPL – menyimpan aplikasi di perangkat agar bisa dibuka tanpa internet.
  * Nilai mahasiswa TIDAK lewat sini; data tetap di IndexedDB perangkat. */
 'use strict';
-const VERSION = '3.7-46fb523';
+const VERSION = '3.8-1a9923f';
 const CACHE = 'kalkcpl-' + VERSION;
 const ASSETS = [
  "./",
@@ -25,6 +25,9 @@ const ASSETS = [
  "lib/jspdf.plugin.autotable.min.js",
  "lib/jspdf.umd.min.js",
  "lib/jszip.min.js",
+ "lib/pdf.min.js",
+ "lib/pdf.worker.min.js",
+ "lib/xlsx.full.min.js",
  "manifest.webmanifest"
 ];
 

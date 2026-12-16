@@ -3072,4 +3072,289 @@ function fkBind(){const D=fkDefs();const msg=()=>$('fkMsg');
     catch(e){msg().innerHTML=`<span class="bad">Gagal: ${esc(e.message||e)}</span>`}finally{all.disabled=false}}}
 {const prev=XT_PAGE.template;XT_PAGE.template=function(){prev();const h=xHost('template');if(!h)return;h.insertAdjacentHTML('beforeend',fkPanel());fkBind()}}
 
+/* ===================== Pemetaan nilai dari data asli dan format Migrasi Nilai OBE (v3.8) =====================
+ * Diadaptasi dari alat terpisah "Pemetaan & Target Nilai CPL". Perbedaan penting dari alat aslinya:
+ *  - Struktur kolom diambil langsung dari mata kuliah aktif (tplCols), tidak perlu memuat template.
+ *  - Nilai komponen dihitung apa adanya dari data asli. Penyetelan per komponen yang menaikkan Sub-CPMK tercapai
+ *    menuju 100 dan menahan Sub-CPMK gagal di dekat batas TIDAK dipakai.
+ *  - Bila nilai akhir harus sama dengan nilai resmi, selisihnya ditutup dengan SATU pergeseran yang sama untuk semua
+ *    komponen mahasiswa itu, dan pergeseran tersebut dicatat di sheet "Penyesuaian" serta di catatan metodologi.
+ *  - Pustaka PDF (pdf.js 3.11.174, isEvalSupported:false) dan SheetJS 0.18.5 (.xls) dimuat hanya saat dipakai.
+ */
+{
+const PS={src:{},srcWarn:[],srcFiles:[],objs:[],xl:null,res:null};
+const pmS=()=>{if(!st.pm||typeof st.pm!=='object')st.pm={};const p=st.pm;p.objmap=p.objmap||{};p.cfg=p.cfg||{};p.mig=p.mig||{};if(p.roster==null)p.roster='';return p};
+const jr=x=>Math.floor(x+0.5),r2=x=>Math.round(x*100)/100,cl=v=>Math.max(0,Math.min(100,v));
+const f2=(x,d=2)=>x==null||x===''||isNaN(x)?'':fmt(+x,d);
+const pmCv=cell=>{let v=cell.value;if(v==null)return null;if(typeof v==='object'){if(v instanceof Date)return v;if('result' in v)v=v.result;else if(v.richText)v=v.richText.map(t=>t.text).join('');else if('text' in v)v=v.text;else if('formula' in v)return null}return v};
+const pmNum=v=>{if(v==null||v==='')return null;if(typeof v==='number')return v;const s=String(v).trim().replace(/\.{2,}/g,'.').replace(',','.');const n=parseFloat(s);return isNaN(n)?null:n};
+const nimOf=v=>{if(v==null)return null;const s=String(typeof v==='number'?Math.round(v):v).trim();return/^\d{8,}$/.test(s)?s:null};
+
+/* ---------- pustaka yang dimuat saat dipakai ---------- */
+const pmLib=async(path,id)=>{const el=document.getElementById(id);
+  if(el){if(el.dataset.done)return;const u=URL.createObjectURL(new Blob([el.textContent],{type:'text/javascript'}));
+    await new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>no(new Error('pustaka gagal dimuat'));document.head.append(s)});el.dataset.done=1;return}
+  await loadJS(path)};
+const pdfLines=async buf=>{await pmLib('lib/pdf.min.js','lib-pdf');
+  if(!window.__pmPdfW){const w=document.getElementById('lib-pdfw');window.__pmPdfW=w?URL.createObjectURL(new Blob([w.textContent],{type:'text/javascript'})):'lib/pdf.worker.min.js';pdfjsLib.GlobalWorkerOptions.workerSrc=window.__pmPdfW}
+  const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf),isEvalSupported:false}).promise;const lines=[];
+  for(let p=1;p<=doc.numPages;p++){const tc=await(await doc.getPage(p)).getTextContent();const rows=[];
+    for(const it of tc.items){if(!it.str||!it.str.trim())continue;const x=it.transform[4],y=it.transform[5];let r=rows.find(r=>Math.abs(r.y-y)<2.5);if(!r)rows.push(r={y,it:[]});r.it.push({x,w:it.width||0,s:it.str})}
+    rows.sort((a,b)=>b.y-a.y).forEach(r=>{r.it.sort((a,b)=>a.x-b.x);let t='',end=null;for(const i of r.it){const gap=end==null?0:i.x-end;t+=(end==null?'':gap>6?'   ':gap>0.8?' ':'')+i.s;end=i.x+i.w}lines.push(t)})}
+  return lines};
+
+/* ---------- struktur kolom dari mata kuliah aktif ---------- */
+const pmCols=()=>tplCols(R).map(c=>{const i=R.rows.findIndex(r=>c.to.endsWith(' '+r.kode));const kode=i>=0?R.rows[i].kode:'';
+  const kind=c.kind==='benar'?(c.head.split(' ')[0]):c.to.slice(0,c.to.length-kode.length-1);const pm=String(c.lab||'').match(/^P(\d+)$/);
+  return{...c,sub:i,kode,kindName:kind,p:pm?+pm[1]:null}});
+const pmWeights=()=>{const K=rekap(st,R,[]);const w={};K.cols.forEach(c=>w[c.nama]=c.w);return w};
+const scoreOf=(c,v)=>c.kind==='benar'?v/c.N*100:v;
+const valOf=(c,s)=>c.kind==='benar'?r2(cl(s)*c.N/100):r2(cl(s));
+/* nilai akhir seperti yang dihitung Rekap setelah impor: rata-rata kolom per komponen (4 desimal), lalu Σ nilai × bobot */
+const naOf=(cols,W,vals)=>{const acc={};cols.forEach((c,i)=>{if(vals[i]==null)return;(acc[c.to]=acc[c.to]||[]).push(scoreOf(c,vals[i]))});
+  let t=0;for(const k in W){const a=acc[k];const m=a&&a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length*1e4)/1e4:0;t+=cl(m)*W[k]}return Math.round(t/100*100)/100};
+const subOf=(cols,W,vals)=>R.rows.map((r,i)=>{const acc={};cols.forEach((c,j)=>{if(c.sub===i&&vals[j]!=null)(acc[c.to]=acc[c.to]||[]).push(scoreOf(c,vals[j]))});
+  let s=0,w=0;for(const k in W){if(!cols.some(c=>c.sub===i&&c.to===k))continue;const a=acc[k];const m=a&&a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length*1e4)/1e4:0;s+=cl(m)*W[k];w+=W[k]}return w?s/w:null});
+/* satu pergeseran yang sama untuk semua komponen (dalam skala 0–100) sampai nilai akhir sama dengan nilai resmi */
+const reconcile=(cols,W,base,NA)=>{const sc=base.map((v,i)=>v==null?null:scoreOf(cols[i],v));let S=0,vals=base.slice(),na=naOf(cols,W,vals),it=0;
+  while(Math.abs(NA-na)>=0.005&&it<40){S=r2(S+(NA-na));vals=sc.map((s,i)=>s==null?null:valOf(cols[i],s+S));const n2=naOf(cols,W,vals);if(n2===na&&it>3)break;na=n2;it++}
+  if(Math.abs(NA-na)>=0.005){const at=x=>sc.map((s,i)=>s==null?null:valOf(cols[i],s+x));
+    outer:for(let k=1;k<=80;k++)for(const sg of[1,-1]){const S2=Math.round((S+sg*k*0.005)*1000)/1000;const v2=at(S2);const n2=naOf(cols,W,v2);if(Math.abs(NA-n2)<0.005){S=S2;vals=v2;na=n2;break outer}}}
+  const clamped=sc.some(s=>s!=null&&(s+S>100||s+S<0));return{vals,S,na,clamped}};
+
+/* ---------- pembacaan data ---------- */
+const parseSrc=async(buf,name)=>{await loadJS('lib/exceljs.min.js');const wb=new ExcelJS.Workbook();await wb.xlsx.load(buf);const warn=[];const stu={};
+  const fi=wb.getWorksheet('Form Inputan')||wb.worksheets[0];let hr=0,map={};
+  for(let r=1;r<=Math.min(10,fi.rowCount)&&!hr;r++){const row=fi.getRow(r);const m={};row.eachCell((c,i)=>{const t=String(pmCv(c)??'').toUpperCase().trim();if(!(t in m))m[t]=i});if('NIM' in m&&'OBJEK' in m){hr=r;map=m}}
+  if(!hr)throw new Error(name+': judul "NIM" dan "Objek" tidak ditemukan di sheet Form Inputan');
+  const col=k=>{const key=Object.keys(map).find(x=>x===k)||Object.keys(map).find(x=>x.startsWith(k));return key?map[key]:null};
+  const C={nim:col('NIM'),nama:col('NAMA'),obj:col('OBJEK'),lap:col('LAPORAN'),pr:col('PRAKTIK'),hd:col('KEHADIRAN'),att:col('ATTITUDE'),na:col('NILAI'),gr:col('GRADE')};
+  let cur=null;
+  for(let r=hr+1;r<=fi.rowCount;r++){const g=c=>c?pmCv(fi.getCell(r,c)):null;const nim=nimOf(g(C.nim));
+    if(nim&&(!cur||cur.nim!==nim)){cur={nim,nama:String(g(C.nama)??'').trim(),att:pmNum(g(C.att)),M:pmNum(g(C.na)),grade:g(C.gr),obj:{},ex:{}};stu[nim]=cur}
+    const o=pmNum(g(C.obj));if(cur&&o!=null)cur.obj[o]={lap:pmNum(g(C.lap))??0,pr:pmNum(g(C.pr))??0,hd:pmNum(g(C.hd))??100}}
+  const ux=wb.getWorksheet('Nilai Ujian');
+  if(!ux)warn.push(name+': sheet "Nilai Ujian" tidak ada; UAP dianggap 0.');
+  else{let soal=null;ux.eachRow(row=>{const vals=[];row.eachCell({includeEmpty:true},(c,i)=>vals[i]=pmCv(c));
+    const sc=[];vals.forEach((v,i)=>{if(typeof v==='string'&&/^\d+[A-Z]$/i.test(v.trim()))sc.push([i,parseInt(v)])});
+    if(sc.length>=2){soal=sc;return}if(!soal)return;const nimC=vals.findIndex(v=>nimOf(v));if(nimC<0)return;const nim=nimOf(vals[nimC]);const p={};
+    soal.forEach(([i,o])=>{const v=vals[i];if(v==null||v==='')return;const n=pmNum(v);if(typeof v==='string')warn.push(`${name}: NIM ${nim} soal ${o}: teks "${v}" dibaca ${n??0}.`);p[o]=(p[o]||0)+(n||0)});
+    if(stu[nim])stu[nim].ex=p;else warn.push(`${name}: NIM ${nim} ada di Nilai Ujian tetapi tidak di Form Inputan.`)})}
+  const seen={};Object.values(stu).forEach(s=>{const k=s.nama.toUpperCase();if(seen[k])warn.push(`${name}: nama "${s.nama}" dipakai dua NIM (${seen[k]} dan ${s.nim}).`);seen[k]=s.nim});
+  return{stu,warn}};
+const parseRoster=t=>{const out=[];
+  for(const ln of String(t||'').split(/\r?\n/)){const m=ln.match(/(\d{8,})/);if(!m)continue;const nim=m[1];const rest=ln.slice(m.index+nim.length).trim();
+    const tok=rest.split(/\s+/);let huruf=null;if(tok.length&&/^[A-E][+-]?$/.test(tok[tok.length-1]))huruf=tok.pop();
+    const nums=[];while(tok.length&&/^-?\d+([.,]\d+)?$/.test(tok[tok.length-1]))nums.unshift(parseFloat(tok.pop().replace(',','.')));
+    if(!nums.length)continue;const NA=nums[nums.length-1];if(!huruf&&!(ln.includes('\t')&&NA>=0&&NA<=100))continue;if(out.some(o=>o.nim===nim))continue;
+    out.push({nim,nama:tok.join(' ').trim(),NA,huruf,comp:nums.length>=6?nums.slice(-6,-1):null})}
+  return out};
+const XL_KEYS=[['nim',/^(nim|npm|no\.?\s*mhs)$/i],['nama',/^nama/i],['huruf',/huruf|grade|^nh$|^hm$/i],['na',/nilai\s*akhir|^na$|^nilai$|^angka$|^total$/i],
+ ['kehadiran',/hadir|absen|presensi/i],['uap',/^uap|ujian\s*prak/i],['laporan',/laporan|^lap/i],['praktik',/praktik|kinerja/i],['tugas',/tugas|^tgs/i],['uts',/^uts|tengah/i],['uas',/^uas|akhir\s*sem/i],['atitude',/atit|attit|sikap|afektif/i]];
+const XL_LABEL={tugas:'Tugas',uts:'UTS',uas:'UAS',atitude:'Atitude',kehadiran:'Kehadiran',praktik:'Praktik',laporan:'Laporan',uap:'UAP',na:'Nilai akhir',huruf:'Huruf'};
+const xlNum=v=>{if(v==null||v==='')return null;if(typeof v==='number')return v;const t=String(v).trim().replace(',','.');return/^-?\d+(\.\d+)?$/.test(t)?parseFloat(t):null};
+const parseXl=async(buf,name)=>{await pmLib('lib/xlsx.full.min.js','lib-xlsx');const wb=XLSX.read(new Uint8Array(buf),{type:'array'});const res=[];const keysAll=new Set(),info=[];
+  for(const sn of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:null});
+    const hr=rows.findIndex(r=>r&&r.some(c=>c!=null&&/^\s*(nim|npm)\s*$/i.test(String(c))));if(hr<0)continue;
+    const H=rows[hr],sub=rows[hr+1]||[];const subIsHdr=!sub.some(c=>c!=null&&/^\d{8,}$/.test(String(c).trim()));
+    const ncol=Math.max(H.length,subIsHdr?sub.length:0);const map={};
+    for(let j=0;j<ncol;j++){const nm=String((subIsHdr&&sub[j]!=null&&String(sub[j]).trim())?sub[j]:(H[j]??'')).trim();if(!nm)continue;const k=XL_KEYS.find(([,re])=>re.test(nm));if(k&&map[k[0]]==null)map[k[0]]=j}
+    if(map.nim==null)continue;Object.keys(map).forEach(k=>keysAll.add(k));let n=0;
+    for(let i=hr+(subIsHdr?2:1);i<rows.length;i++){const r=rows[i];if(!r)continue;const nim=String(r[map.nim]??'').trim().replace(/\.0$/,'');if(!/^\d{8,}$/.test(nim))continue;
+      const c={};Object.entries(map).forEach(([k,j])=>{if(k==='nim'||k==='nama')return;c[k]=k==='huruf'?(r[j]==null?null:String(r[j]).trim()):xlNum(r[j])});res.push({nim,nama:String(r[map.nama]??'').trim(),c});n++}
+    info.push(`${name}${wb.SheetNames.length>1?' ['+sn+']':''}: ${n} mahasiswa`)}
+  return{rows:res,keys:[...keysAll],info}};
+
+/* ---------- pemetaan objek praktikum ---------- */
+const pmPerts=cols=>{const o={};cols.forEach(c=>{if(c.p)o[c.p]=c.sub});return o};
+const pdfOnly=()=>!Object.keys(PS.src).length&&parseRoster(pmS().roster).some(r=>r.comp);
+const objRows=cols=>{const P=pmS(),ps=pmPerts(cols),perts=Object.keys(ps).map(Number).sort((a,b)=>a-b);
+  if(!PS.objs.length)return`<tr><td colspan="3" class="note">${pdfOnly()?'Tidak dipakai pada mode hanya SIAKAD: semua pertemuan P'+perts.join(', P')+' diisi dari nilai rekap.':'Muat data nilai asli (Form Inputan dan Nilai Ujian) dulu.'}</td></tr>`;
+  const mx={};Object.values(PS.src).forEach(s=>Object.entries(s.ex).forEach(([o,v])=>mx[o]=Math.max(mx[o]||0,v)));const used=new Set();
+  return PS.objs.map(o=>{let p=P.objmap[o]?.p??(ps[o]!=null?o:'');if(p&&(ps[p]==null||used.has(+p)))p='';if(p)used.add(+p);const m=P.objmap[o]?.m??mx[o]??'';
+    return`<tr><td>Objek ${o}</td><td><select data-pmo="${o}"><option value="">tidak dipakai</option>${perts.map(q=>`<option value="${q}"${+p===q?' selected':''}>P${q} (${esc(R.rows[ps[q]].kode)})</option>`).join('')}</select></td><td class="n"><input type="number" step="0.25" data-pmx="${o}" value="${m}" style="max-width:110px"> <span class="note">(tertinggi di data: ${f2(mx[o]??0)})</span></td></tr>`}).join('')};
+const readMap=()=>{const map={},mx={};document.querySelectorAll('#p-pemetaan [data-pmo]').forEach(s=>{map[s.dataset.pmo]=s.value?+s.value:null});document.querySelectorAll('#p-pemetaan [data-pmx]').forEach(x=>mx[x.dataset.pmx]=parseFloat(x.value)||0);return{map,mx}};
+
+/* ---------- inti ---------- */
+const run=()=>{const P=pmS();const cols=pmCols();const W=pmWeights();const warn=[...PS.srcWarn];if(!cols.length)throw new Error('mata kuliah aktif belum punya komponen berbobot. Lengkapi Komponen penilaian dulu.');
+  const cfg={kin:P.cfg.kin||'rata3',samakan:P.cfg.samakan!==false};const ros=parseRoster(P.roster);const out=[];let mode='';
+  if(R.prak){
+    const PO=pdfOnly();const ps=pmPerts(cols);let map={},mx={};
+    if(PO){Object.keys(ps).forEach(p=>{map[p]=+p;mx[p]=100});mode='siakad'}
+    else{if(!Object.keys(PS.src).length)throw new Error('muat data nilai asli (.xlsx Form Inputan) atau daftar nilai SIAKAD yang memuat Kehadiran, Tugas, UTS, UAS, Atitude');({map,mx}=readMap());mode='asli'}
+    PS.lastMap=map;
+    const pv=Object.values(map).filter(Boolean);if(new Set(pv).size!==pv.length)throw new Error('ada dua objek yang dipetakan ke pertemuan yang sama');
+    R.rows.forEach((r,i)=>{if(!Object.values(map).some(p=>p&&ps[p]===i))warn.push(`${r.kode} belum punya objek; kolom pertemuannya kosong.`)});
+    const other=[...new Set(cols.filter(c=>c.kind!=='benar'&&!/^uap$/i.test(c.kindName)&&!/laporan/i.test(c.kindName)&&!/kinerja|praktik/i.test(c.kindName)).map(c=>c.kindName))];
+    if(other.length)warn.push(`Komponen ${other.join(', ')} tidak ada di data asli, jadi dikosongkan. Kalkulator menghitung komponen kosong sebagai 0.`);
+    if(PO)warn.push('Mode hanya SIAKAD: rincian per pertemuan dan per soal tidak tersedia; setiap pertemuan diisi nilai rekap yang sama (perkiraan).');
+    const p2o={};Object.entries(map).forEach(([o,p])=>{if(p)p2o[p]=+o});
+    const raw=s0=>{const flags=[];const att=s0.att??100;const Kc={},Lr={};
+      for(const o in map){if(!map[o])continue;const d=s0.obj[o];if(!d){flags.push('objek '+o+' tidak ada di data');Kc[o]=0;Lr[o]=0;continue}Kc[o]=cfg.kin==='praktik'?d.pr:(d.pr+d.hd+att)/3;Lr[o]=d.lap}
+      const U={};R.rows.forEach((r,i)=>{const os=Object.keys(map).filter(o=>map[o]&&ps[map[o]]===i);const m=os.reduce((a,o)=>a+(mx[o]||0),0);let u=m?os.reduce((a,o)=>a+(s0.ex[o]||0),0)/m*100:0;if(u>100){flags.push(`skor ujian ${r.kode} melebihi maksimal (dibatasi 100)`);u=100}U[i]=u});
+      const vals=cols.map(c=>{if(/^uap$/i.test(c.kindName))return r2(U[c.sub]);const o=p2o[c.p];if(o==null)return null;if(/laporan/i.test(c.kindName))return r2(Lr[o]);if(/kinerja|praktik/i.test(c.kindName))return r2(Kc[o]);return null});
+      return{vals,flags}};
+    const synth=r=>{if(!r.comp)return null;const[H,Tg,Pr,U,A]=r.comp;const s0={att:A,obj:{},ex:{}};Object.keys(ps).forEach(p=>{s0.obj[p]={lap:Tg,pr:Pr,hd:H};s0.ex[p]=U});return s0};
+    let list;if(ros.length){list=ros.map(r=>({nim:r.nim,nama:r.nama||PS.src[r.nim]?.nama||'',NA:r.NA,huruf:r.huruf,comp:r.comp}));
+      const ex=Object.keys(PS.src).filter(n=>!ros.some(r=>r.nim===n));if(ex.length)warn.push(`${ex.length} mahasiswa di data asli tidak ada di daftar resmi dan tidak dimasukkan: ${ex.slice(0,6).map(n=>PS.src[n].nama+' ('+n+')').join(', ')}${ex.length>6?', …':''}.`)}
+    else list=Object.values(PS.src).map(s=>({nim:s.nim,nama:s.nama,NA:s.M==null?null:jr(s.M*100+1e-9)/100,huruf:s.grade}));
+    for(const r of list){const s0=PO?synth(r):PS.src[r.nim];if(!s0){warn.push(`${r.nama} (${r.nim}) `+(PO?'tidak punya nilai komponen di daftar; dilewati.':'ada di daftar resmi tetapi tidak ada di data asli; dilewati.'));continue}
+      const z=raw(s0);out.push({nim:r.nim,nama:r.nama,NA:r.NA,huruf:r.huruf,base:z.vals,flags:z.flags})}
+  }else{
+    if(!PS.xl)throw new Error('muat Excel nilai komponen (Tugas, UTS, UAS) lewat tombol "Impor Excel nilai"');mode='teori';
+    const K=PS.xl.keys;const need=[...new Set(cols.map(c=>c.kind==='benar'?c.kindName.toLowerCase():/tugas/i.test(c.kindName)?'tugas':c.kindName.toLowerCase()))];const miss=need.filter(k=>!K.includes(k));
+    if(miss.length)throw new Error(`kolom ${miss.join(', ')} tidak ada di Excel nilai`);
+    const ign=['atitude','kehadiran','praktik','laporan','uap'].filter(k=>K.includes(k));if(ign.length)warn.push(`Kolom ${ign.map(k=>XL_LABEL[k]).join(', ')} di Excel tidak punya padanan di mata kuliah ini, jadi tidak ikut dihitung.`);
+    warn.push('UTS/UAS diisi jumlah benar = nilai ujian ÷ 100 × jumlah butir Sub-CPMK itu (dibulatkan), karena Excel hanya memuat nilai total ujian. Semua Sub-CPMK pada satu ujian mendapat persentase benar yang sama.');
+    const rmap={};ros.forEach(r=>rmap[r.nim]=r);
+    PS.xl.rows.forEach(r=>{const flags=[];const vals=cols.map(c=>{const key=c.kind==='benar'?c.kindName.toLowerCase():/tugas/i.test(c.kindName)?'tugas':c.kindName.toLowerCase();const v=r.c[key];if(v==null){flags.push(`${c.kindName} kosong`);return null}
+      return c.kind==='benar'?Math.max(0,Math.min(c.N,Math.round(v/100*c.N))):r2(v)});
+      const off=rmap[r.nim];out.push({nim:r.nim,nama:r.nama||off?.nama||'',NA:r.c.na??off?.NA??null,huruf:r.c.huruf||off?.huruf||null,base:vals,flags:[...new Set(flags)]})})}
+  if(!out.length)throw new Error('tidak ada mahasiswa yang bisa diproses');
+  out.forEach(z=>{z.naRaw=naOf(cols,W,z.base);
+    if(cfg.samakan&&z.NA!=null){const q=reconcile(cols,W,z.base,z.NA);z.vals=q.vals;z.S=q.S;z.na=q.na;if(Math.abs(z.na-z.NA)>=0.005)z.flags.push(`nilai akhir masih berbeda ${f2(z.na-z.NA)} dari nilai resmi`);if(q.clamped)z.flags.push('sebagian komponen mentok di 0 atau 100')}
+    else{z.vals=z.base;z.S=0;z.na=z.naRaw;if(z.NA!=null&&Math.abs(z.na-z.NA)>=0.005)z.flags.push(`beda ${f2(z.na-z.NA)} dari nilai resmi`)}
+    z.subs=subOf(cols,W,z.vals);z.subsRaw=subOf(cols,W,z.base);
+    if(z.vals.some((v,i)=>v!=null&&cols[i].kind==='benar'&&Math.abs(v-Math.round(v))>1e-9))z.flags.push('jumlah benar berdesimal karena penyesuaian')});
+  PS.res={out,cols,W,mode,cfg,warn,ros:!!ros.length,map:PS.lastMap||{}};return PS.res};
+
+/* ---------- catatan metodologi ---------- */
+const noteText=Z=>{const amb=+st.amb||70;const adj=Z.out.filter(z=>Math.abs(z.S)>=0.005);const avgS=adj.length?adj.reduce((a,z)=>a+z.S,0)/adj.length:0;
+  const maxS=adj.length?Math.max(...adj.map(z=>Math.abs(z.S))):0;
+  const fRaw=Z.out.reduce((a,z)=>a+z.subsRaw.filter(v=>v!=null&&v<amb).length,0),fAdj=Z.out.reduce((a,z)=>a+z.subs.filter(v=>v!=null&&v<amb).length,0);
+  const src=Z.mode==='siakad'?'rekap nilai praktikum SIAKAD (Kehadiran, Tugas, UTS/praktik, UAS/ujian praktik, Atitude), karena rincian nilai per pertemuan dan skor ujian per soal tidak tersedia. Setiap pertemuan diisi nilai rekap yang sama, sehingga nilai Sub-CPMK seorang mahasiswa hampir sama untuk semua Sub-CPMK dan ketercapaian per Sub-CPMK mencerminkan nilai akhir mata kuliah, bukan penguasaan masing-masing Sub-CPMK'
+    :Z.mode==='asli'?`data nilai praktikum per objek dan skor ujian praktik per soal (pemetaan objek: ${Object.entries(Z.map||{}).filter(([,p])=>p).map(([o,p])=>`objek ${o} → P${p}`).join(', ')}). Kinerja diambil dari ${Z.cfg.kin==='praktik'?'nilai praktik per objek':'rata-rata nilai praktik, kehadiran, dan sikap per objek'}, Laporan dari nilai laporan per objek, dan UAP per Sub-CPMK dari jumlah skor soal terkait dibagi skor maksimal × 100`
+    :`rekap nilai komponen (Tugas, UTS, UAS) pada ${PS.xl?PS.xl.files.join(', '):'file Excel'}. Jumlah benar UTS/UAS tiap Sub-CPMK diperkirakan dari persentase nilai ujian, sehingga Sub-CPMK yang diuji pada ujian yang sama mendapat persentase benar yang sama`;
+  let t=`Nilai komponen Sub-CPMK pada mata kuliah ${st.id.mk||''}${st.id.ta?' TA '+st.id.ta:''} diambil dari ${src}.`;
+  if(Z.cfg.samakan&&adj.length)t+=` Agar nilai akhir sama dengan nilai akhir resmi, ${adj.length} dari ${Z.out.length} mahasiswa mendapat satu penyesuaian yang sama besar pada semua komponennya (rata-rata ${f2(avgS)} poin, terbesar ${f2(maxS)} poin; rincian per mahasiswa di sheet "Penyesuaian"). Penyesuaian ini tidak berasal dari skor rubrik, lembar periksa, atau jawaban ujian. Sub-CPMK di bawah ${amb}: ${fRaw} pada data asli, ${fAdj} setelah penyesuaian.`;
+  else if(Z.cfg.samakan)t+=' Nilai akhir hasil perhitungan sudah sama dengan nilai akhir resmi tanpa penyesuaian.';
+  else t+=' Nilai tidak disesuaikan dengan nilai akhir resmi; selisihnya dicatat per mahasiswa.';
+  return t};
+
+/* ---------- workbook terisi ---------- */
+const fillWb=async Z=>{await loadJS('lib/exceljs.min.js');const buf=await (await makeTemplate()).arrayBuffer();const wb=new ExcelJS.Workbook();await wb.xlsx.load(buf);const ws=wb.getWorksheet('Nilai');
+  let hr=0;for(let r=1;r<=15&&!hr;r++)for(let c=1;c<=6;c++)if(String(pmCv(ws.getCell(r,c))??'').trim().toUpperCase()==='NIM'){hr=r;break}
+  if(!hr)throw new Error('judul NIM pada template tidak ditemukan');const first=hr+1;const nc=3+Z.cols.length;
+  const head=[];for(let c=1;c<=nc;c++)head[c]=String(pmCv(ws.getCell(hr,c))??'').trim();
+  const idx=Z.cols.map(c=>head.findIndex(h=>h===c.head));if(idx.some(i=>i<0))throw new Error('susunan kolom template berubah; muat ulang halaman');
+  const proto=[];for(let c=1;c<=nc;c++)proto[c]=JSON.parse(JSON.stringify(ws.getCell(first,c).style||{}));
+  const last=Math.max(ws.rowCount,first);if(last>=first)ws.spliceRows(first,last-first+1);
+  const put=(sheet,rows)=>rows.forEach((z,i)=>{const r=first+i;const row=sheet.getRow(r);for(let c=1;c<=nc;c++)row.getCell(c).style=JSON.parse(JSON.stringify(proto[c]));
+    row.getCell(1).value=i+1;row.getCell(2).value=z.nim;row.getCell(3).value=z.nama;z.v.forEach((v,k)=>{row.getCell(idx[k]).value=v==null?null:v});row.commit()});
+  put(ws,Z.out.map(z=>({nim:z.nim,nama:z.nama,v:z.vals})));
+  const A=wb.addWorksheet('Data asli');for(let c=1;c<=nc;c++){const s=ws.getCell(hr,c);const d=A.getCell(hr,c);d.value=s.value;d.style=JSON.parse(JSON.stringify(s.style||{}));A.getColumn(c).width=ws.getColumn(c).width}
+  A.getCell(1,1).value='Nilai komponen dari data asli, sebelum penyesuaian ke nilai akhir resmi';A.getCell(1,1).font={bold:true,size:12};put(A,Z.out.map(z=>({nim:z.nim,nama:z.nama,v:z.base})));
+  const P=wb.addWorksheet('Penyesuaian');P.columns=[{width:5},{width:14},{width:32},{width:16},{width:16},{width:18},{width:40}];
+  P.addRow(['No','NIM','Nama','Nilai akhir dari data asli','Nilai akhir resmi','Penyesuaian per komponen (poin)','Catatan']).font={bold:true};
+  Z.out.forEach((z,i)=>P.addRow([i+1,z.nim,z.nama,z.naRaw,z.NA,r2(z.S),z.flags.join('; ')]));
+  const N=wb.addWorksheet('Catatan metodologi');N.getColumn(1).width=120;N.getCell(1,1).value=noteText(Z);N.getCell(1,1).alignment={wrapText:true,vertical:'top'};N.getRow(1).height=180;
+  return wb.xlsx.writeBuffer()};
+
+/* ---------- Migrasi Nilai OBE ---------- */
+const taShort=t=>{const m=String(t||'').match(/(\d{4})\s*\/\s*(\d{4})/);return m?m[1].slice(2)+m[2].slice(2):String(t||'')};
+const migGet=()=>{const P=pmS();const sv=P.mig;const rows=R.rows.map((r,k)=>{const o=sv.rows&&sv.rows[k];const c=R.cpmks.find(x=>x.kode===r.cpmk);return{sub:r.kode,cpmk:o?.cpmk??r.cpmk??'',cpl:o?.cpl??(c?c.cpl:'')??'',sks:o?.sks??r.sks??0}});
+  return{rows,title:sv.title??`Nilai MK ${st.id.mk||''}, TA ${taShort(st.id.ta)}`,sks:+String(st.id.sks||'').replace(',','.')||0}};
+const migSave=M=>{pmS().mig={rows:M.rows.map(r=>({cpmk:r.cpmk,cpl:r.cpl,sks:r.sks})),title:M.title};save()};
+const migCheck=M=>{const Z=PS.res;if(!Z)return{txt:'',ok:false};const tot=M.rows.reduce((a,r)=>a+(+r.sks||0),0);if(!(tot>0))return{txt:'Isi sks Sub-CPMK.',ok:false};
+  let bad=0;Z.out.forEach(z=>{if(z.NA==null)return;const na=z.subs.reduce((a,v,k)=>a+r2(v||0)*(+M.rows[k].sks||0),0)/tot;if(Math.abs(na-z.NA)>0.0101)bad++});
+  const parts=[`Total sks Sub-CPMK ${f2(tot)}${M.sks&&Math.abs(tot-M.sks)>0.001?` (sks mata kuliah ${f2(M.sks)})`:''}.`];
+  parts.push(bad?`${bad} dari ${Z.out.length} mahasiswa: Nilai Akhir di format ini berbeda > 0,01 dari nilai akhir resmi, karena perbandingan sks Sub-CPMK tidak sama dengan bobot Sub-CPMK di Komponen penilaian.`:`Nilai Akhir di format ini sama dengan nilai akhir resmi untuk semua mahasiswa yang punya nilai resmi (toleransi 0,01).`);
+  return{txt:parts.join(' '),ok:!bad&&(!M.sks||Math.abs(tot-M.sks)<0.001)}};
+const colL=n=>{let s='';while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s};
+const migWb=async()=>{const Z=PS.res;if(!Z)throw new Error('proses data dulu');const M=migGet();const Rr=M.rows,n=Rr.length;const tot=Rr.reduce((a,r)=>a+(+r.sks||0),0);if(!(tot>0))throw new Error('sks Sub-CPMK belum diisi');
+  await loadJS('lib/exceljs.min.js');const wb=new ExcelJS.Workbook();const ws=wb.addWorksheet(String(st.id.mk||'Nilai').replace(/[\\\/\?\*\[\]:]/g,' ').slice(0,31));
+  const F0=4,FL=F0+n-1,NC=FL+1,first=7,L=colL;const thin={style:'thin',color:{argb:'FF000000'}};const B={top:thin,left:thin,bottom:thin,right:thin};
+  const hdrFill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFF2CC'}},naFill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFFF00'}};const font={name:'Calibri',size:10,bold:true};
+  ws.getCell('A1').value=M.title;ws.getCell('A1').font={name:'Times New Roman',size:11,bold:true};
+  ws.columns=[{width:5},{width:13},{width:34}].concat(Rr.map(()=>({width:12}))).concat([{width:12}]);
+  [['A','No'],['B','NPM'],['C','Nama']].forEach(([c,t])=>{ws.mergeCells(`${c}2:${c}6`);const x=ws.getCell(`${c}2`);x.value=t;x.alignment={horizontal:'center',vertical:'bottom'}});
+  const merge=(row,key)=>{let s=0;for(let k=1;k<=n;k++){if(k===n||String(Rr[k][key])!==String(Rr[s][key])||(key==='cpmk'&&String(Rr[k].cpl)!==String(Rr[s].cpl))){const a=F0+s,b=F0+k-1;if(b>a)ws.mergeCells(row,a,row,b);ws.getCell(row,a).value=Rr[s][key]||'';s=k}}};
+  merge(2,'cpl');merge(3,'cpmk');
+  Rr.forEach((r,k)=>{const c=F0+k;ws.getCell(4,c).value=String(r.sub).replace('Sub-CPMK','Sub CPMK');ws.getCell(5,c).value=+r.sks||0;ws.getCell(5,c).numFmt='0.00';ws.getCell(6,c).value={formula:`${L(c)}5/$${L(NC)}$5`};ws.getCell(6,c).numFmt='0.00%'});
+  ws.mergeCells(2,NC,4,NC);ws.getCell(2,NC).value='Nilai Akhir';ws.getCell(2,NC).alignment={horizontal:'center',vertical:'bottom'};
+  ws.getCell(5,NC).value={formula:`SUM(${L(F0)}5:${L(FL)}5)`};ws.getCell(5,NC).numFmt='0.00';ws.getCell(6,NC).value={formula:`SUM(${L(F0)}6:${L(FL)}6)`};ws.getCell(6,NC).numFmt='0.00%';
+  for(let r=2;r<=6;r++)for(let c=1;c<=NC;c++){const x=ws.getCell(r,c);x.border=B;x.fill=hdrFill;x.font=font;if(c>=F0)x.alignment={horizontal:'center',vertical:'middle',wrapText:true}}
+  Z.out.forEach((z,i)=>{const r=first+i;ws.getCell(r,1).value=i+1;ws.getCell(r,2).value=z.nim;ws.getCell(r,3).value=z.nama;
+    z.subs.forEach((v,k)=>{const x=ws.getCell(r,F0+k);x.value=r2(v||0);x.numFmt='0.00';x.alignment={horizontal:'center'}});
+    const na=ws.getCell(r,NC);na.value={formula:`SUMPRODUCT(${L(F0)}${r}:${L(FL)}${r},$${L(F0)}$6:$${L(FL)}$6)`};na.numFmt='0.00';na.alignment={horizontal:'center'};na.fill=naFill;na.font={name:'Calibri',size:10,bold:true};
+    for(let c=1;c<=NC;c++){const x=ws.getCell(r,c);x.border=B;if(c!==NC)x.font={name:'Times New Roman',size:10};if(c===1)x.alignment={horizontal:'center'}}});
+  ws.views=[{state:'frozen',xSplit:3,ySplit:6}];ws.pageSetup={paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0};
+  const P=wb.addWorksheet('Penyesuaian');P.columns=[{width:5},{width:14},{width:32},{width:16},{width:16},{width:18}];
+  P.addRow(['No','NIM','Nama','Nilai akhir dari data asli','Nilai akhir resmi','Penyesuaian per komponen (poin)']).font={bold:true};Z.out.forEach((z,i)=>P.addRow([i+1,z.nim,z.nama,z.naRaw,z.NA,r2(z.S)]));
+  const N=wb.addWorksheet('Catatan metodologi');N.getColumn(1).width=120;N.getCell(1,1).value=noteText(Z);N.getCell(1,1).alignment={wrapText:true,vertical:'top'};N.getRow(1).height=180;
+  return wb.xlsx.writeBuffer()};
+
+/* ---------- halaman ---------- */
+const XT='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const page=()=>{const h=xHost('pemetaan');if(!h)return;const P=pmS();const cols=pmCols();const prak=!!R.prak;const Z=PS.res;const amb=+st.amb||70;
+  const resHtml=Z?(()=>{const K=Z.out;const sum=R.rows.map((r,i)=>{const sv=K.map(z=>z.subs[i]).filter(v=>v!=null);const avg=sv.length?sv.reduce((a,b)=>a+b,0)/sv.length:0;const p=sv.length?sv.filter(v=>v>=amb).length/sv.length*100:0;return{kode:r.kode,avg,p,ok:avg>=amb&&p>=(+st.pct||75)}});
+    const adj=K.filter(z=>Math.abs(z.S)>=0.005).length,mis=K.filter(z=>z.NA!=null&&Math.abs(z.na-z.NA)>=0.005).length;
+    return`<div class="panel"><h3>3. Hasil</h3><div class="pm-cards"><div class="pm-card"><span class="note">Mahasiswa</span><b>${K.length}</b><span class="note">${Z.cfg.samakan?`${adj} disesuaikan ke nilai resmi`:'tanpa penyesuaian'}${mis?` · <span class="bad">${mis} belum sama</span>`:''}</span></div>${sum.map(x=>`<div class="pm-card"><span class="note">${esc(x.kode)}</span><b>${f2(x.avg,1)}</b><span class="${x.ok?'ok':'bad'}">${x.ok?'tercapai':'belum tercapai'}</span><div class="note">${f2(x.p,0)}% ≥ ${amb}</div></div>`).join('')}</div>
+     ${Z.warn.length?`<ul class="ap-list">${Z.warn.map(w=>`<li><span class="warn">!</span> ${esc(w)}</li>`).join('')}</ul>`:''}
+     <div class="row"><button type="button" class="pri" id="pmImp">Masukkan ke Rekap mata kuliah ini</button><button type="button" id="pmDl">Unduh nilai terisi (.xlsx)</button></div><p class="note" id="pmMsg2"></p>
+     <h4>Catatan metodologi (ikut tersimpan di file unduhan)</h4><textarea id="pmNote" rows="6" readonly style="width:100%">${esc(noteText(Z))}</textarea>
+     <h4>Per mahasiswa</h4><div class="bp-wrap"><table class="bp-tab"><thead><tr><th>No</th><th>NIM</th><th>Nama</th><th class="n">Nilai resmi</th><th class="n">Dari data asli</th><th class="n">Penyesuaian</th><th class="n">Hasil</th>${R.rows.map(r=>`<th class="n">${esc(r.kode.replace('Sub-CPMK ','S'))}</th>`).join('')}<th>Catatan</th></tr></thead><tbody>
+     ${K.map((z,i)=>`<tr><td class="n">${i+1}</td><td>${esc(z.nim)}</td><td>${esc(z.nama)}</td><td class="n">${z.NA==null?'–':f2(z.NA)}</td><td class="n">${f2(z.naRaw)}</td><td class="n">${Math.abs(z.S)>=0.005?(z.S>0?'+':'')+f2(z.S):''}</td><td class="n">${f2(z.na)}</td>${z.subs.map(v=>`<td class="n${v!=null&&v<amb?' bad':''}">${f2(v,1)}</td>`).join('')}<td>${esc(z.flags.join('; '))}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="panel"><h3>4. Format Migrasi Nilai OBE</h3><p class="note">Satu kolom nilai per Sub-CPMK, dikelompokkan per CPL dan CPMK, dengan baris sks dan bobot (%), lalu Nilai Akhir = Σ(nilai Sub-CPMK × bobot). CPMK, CPL, dan sks diambil dari CPMK dan Sub-CPMK; ubah bila isian sistem OBE berbeda.</p>
+     <label>Judul baris 1<input id="pmMigT" value="${esc(migGet().title)}"></label>
+     <div class="bp-wrap"><table class="bp-tab"><thead><tr><th>Sub-CPMK</th><th>CPMK</th><th>CPL</th><th class="n">sks Sub-CPMK</th><th class="n">Bobot</th></tr></thead><tbody>
+     ${(()=>{const M=migGet();const tot=M.rows.reduce((a,x)=>a+(+x.sks||0),0);return M.rows.map((r,k)=>`<tr><td>${esc(r.sub)}</td><td><input data-pmm="${k}" data-f="cpmk" value="${esc(r.cpmk)}"></td><td><input data-pmm="${k}" data-f="cpl" value="${esc(r.cpl)}"></td><td class="n"><input type="number" step="0.01" min="0" data-pmm="${k}" data-f="sks" value="${r.sks}" style="max-width:110px"></td><td class="n">${tot?f2((+r.sks||0)/tot*100)+'%':'–'}</td></tr>`).join('')})()}</tbody></table></div>
+     <p class="note" id="pmMigC">${esc(migCheck(migGet()).txt)}</p><div class="row"><button type="button" class="pri" id="pmMig">Unduh format Migrasi Nilai OBE (.xlsx)</button></div><p class="note" id="pmMsg3"></p></div>`})():'';
+  h.innerHTML=`<div class="panel"><p class="note">Mata kuliah aktif: <b>${esc(st.id.mk||'belum diberi nama')}</b> (${prak?'praktikum':'teori'}), ${cols.length} kolom nilai. Struktur kolom mengikuti Komponen penilaian, jadi lengkapi halaman itu dulu.</p></div>
+   <div class="panel"><h3>1. Muat data</h3><div class="row">
+     ${prak?'<label class="filebtn">Data nilai asli (.xlsx, boleh lebih dari satu)<input type="file" id="pmSrc" accept=".xlsx" multiple></label>':''}
+     <label class="filebtn">Impor PDF daftar nilai SIAKAD<input type="file" id="pmPdf" accept=".pdf,application/pdf" multiple></label>
+     <label class="filebtn">Impor Excel nilai (.xls/.xlsx)<input type="file" id="pmXl" accept=".xls,.xlsx" multiple></label></div>
+     <p class="note" id="pmMsg">${prak?(Object.keys(PS.src).length?`Data asli: ${esc(PS.srcFiles.join(', '))} — ${Object.keys(PS.src).length} mahasiswa, objek ${PS.objs.join(', ')}.`:'Data asli: format sheet "Form Inputan" (per objek: Laporan, Praktik, Kehadiran) dan "Nilai Ujian" (skor per soal).'):(PS.xl?`Excel nilai: ${esc(PS.xl.files.join(', '))} — ${PS.xl.rows.length} mahasiswa, kolom ${PS.xl.keys.filter(k=>XL_LABEL[k]).map(k=>XL_LABEL[k]).join(', ')}.`:'Muat Excel nilai komponen (Tugas, UTS, UAS, nilai akhir).')}</p>
+     <h4>Daftar nilai resmi${prak?' (disarankan)':''}</h4><textarea id="pmRos" rows="5" style="width:100%" placeholder="Satu mahasiswa per baris: NIM, nama, nilai komponen, nilai akhir, huruf. Atau dua kolom dari Excel: NIM [Tab] Nilai akhir">${esc(P.roster)}</textarea>
+     <p class="note" id="pmRosM">${(()=>{const r=parseRoster(P.roster);return P.roster.trim()?(r.length?`${r.length} mahasiswa terbaca dari daftar resmi${r.some(x=>x.comp)?' (dengan nilai komponen)':''}.`:'Belum ada baris yang terbaca (perlu NIM dan nilai akhir pada satu baris).'):'Bila diisi, daftar ini menentukan mahasiswa, urutan, dan nilai akhir resmi.'})()}</p></div>
+   <div class="panel"><h3>2. Atur dan proses</h3>
+     ${prak?`<h4>Objek praktikum → pertemuan, dan skor maksimal soal ujian</h4><div class="bp-wrap"><table class="bp-tab"><thead><tr><th>Objek</th><th>Pertemuan (Sub-CPMK)</th><th class="n">Skor maks. soal</th></tr></thead><tbody>${objRows(cols)}</tbody></table></div>
+     <label>Isi kolom Kinerja dari<select id="pmKin"><option value="rata3"${P.cfg.kin!=='praktik'?' selected':''}>Rata-rata Praktik, Kehadiran, Attitude</option><option value="praktik"${P.cfg.kin==='praktik'?' selected':''}>Praktik saja</option></select></label>`:''}
+     <label class="pm-chk"><input type="checkbox" id="pmSam"${P.cfg.samakan!==false?' checked':''}> Samakan nilai akhir dengan nilai resmi: selisih ditutup dengan satu penyesuaian yang sama untuk semua komponen seorang mahasiswa, dan dicatat di sheet "Penyesuaian"</label>
+     <div class="row"><button type="button" class="pri" id="pmRun">Proses</button></div><p class="note" id="pmRunM"></p></div>${resHtml}`;
+  bind()};
+const msg=(id,html)=>{const e=$(id);if(e)e.innerHTML=html};
+const bind=()=>{const P=pmS();
+  const src=$('pmSrc');if(src)src.onchange=async e=>{PS.src={};PS.srcWarn=[];PS.srcFiles=[];msg('pmMsg','Membaca data asli…');
+    try{for(const f of e.target.files){const{stu,warn}=await parseSrc(await f.arrayBuffer(),f.name);Object.assign(PS.src,stu);PS.srcWarn.push(...warn);PS.srcFiles.push(f.name)}
+      const objs=new Set();Object.values(PS.src).forEach(s=>Object.keys(s.obj).forEach(o=>objs.add(+o)));PS.objs=[...objs].sort((a,b)=>a-b);
+      if(!Object.keys(PS.src).length)throw new Error('tidak ada mahasiswa terbaca');PS.res=null;page()}
+    catch(err){PS.src={};msg('pmMsg',`<span class="bad">Data asli tidak terbaca: ${esc(err.message||err)}</span>`)}};
+  $('pmPdf').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;msg('pmRosM','Membaca PDF…');
+    try{const all=[],info=[];for(const f of fs){const ls=await pdfLines(await f.arrayBuffer());const rows=parseRoster(ls.join('\n'));const missed=ls.filter(l=>/^\s*\d+\s+\d{8,}/.test(l)&&!rows.some(r=>l.includes(r.nim)));
+        all.push(...rows.map(r=>`${r.nim}   ${r.nama}   ${r.comp?r.comp.map(x=>x.toFixed(2)).join('  ')+'   ':''}${r.NA.toFixed(2)}   ${r.huruf||''}`));info.push(`${f.name}: ${rows.length} mahasiswa`+(missed.length?`, ${missed.length} baris tidak terbaca`:''))}
+      P.roster=all.join('\n');save();PS.res=null;page();msg('pmRosM',esc(info.join(' · '))+'. Periksa hasilnya di kotak teks; bisa diedit sebelum diproses.')}
+    catch(err){msg('pmRosM',`<span class="bad">PDF tidak terbaca: ${esc(err.message||err)}. Salin teks dari PDF lalu tempel di kotak.</span>`)}e.target.value=''};
+  $('pmXl').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;msg('pmMsg','Membaca Excel…');
+    try{const rows=[],keys=new Set(),info=[];for(const f of fs){const r=await parseXl(await f.arrayBuffer(),f.name);r.rows.forEach(x=>{if(!rows.some(y=>y.nim===x.nim))rows.push(x)});r.keys.forEach(k=>keys.add(k));info.push(...(r.info.length?r.info:[f.name+': kolom NIM tidak ditemukan']))}
+      if(!rows.length)throw new Error('tidak ada baris mahasiswa (NIM 8 digit atau lebih)');PS.xl={rows,keys:[...keys],files:fs.map(f=>f.name)};
+      if(PS.xl.keys.includes('na')&&['kehadiran','tugas','uts','uas','atitude'].every(k=>PS.xl.keys.includes(k)))P.roster=rows.map(r=>`${r.nim}   ${r.nama}   ${['kehadiran','tugas','uts','uas','atitude'].map(k=>(r.c[k]??0).toFixed(2)).join('  ')}   ${(r.c.na??0).toFixed(2)}   ${r.c.huruf||''}`).join('\n');
+      else if(PS.xl.keys.includes('na'))P.roster=rows.filter(r=>r.c.na!=null).map(r=>`${r.nim}\t${r.nama}\t${r.c.na.toFixed(2)}`).join('\n');
+      save();PS.res=null;page();msg('pmMsg',`<span class="ok">${esc(info.join(' · '))}.</span> Kolom terbaca: ${esc(PS.xl.keys.filter(k=>XL_LABEL[k]).map(k=>XL_LABEL[k]).join(', '))}.`)}
+    catch(err){PS.xl=null;msg('pmMsg',`<span class="bad">Excel tidak terbaca: ${esc(err.message||err)}</span>`)}e.target.value=''};
+  $('pmRos').oninput=e=>{P.roster=e.target.value;save();const r=parseRoster(P.roster);msg('pmRosM',P.roster.trim()?(r.length?`${r.length} mahasiswa terbaca dari daftar resmi${r.some(x=>x.comp)?' (dengan nilai komponen)':''}.`:'Belum ada baris yang terbaca.'):'')};
+  document.querySelectorAll('#p-pemetaan [data-pmo],#p-pemetaan [data-pmx]').forEach(x=>x.onchange=()=>{const m={};document.querySelectorAll('#p-pemetaan [data-pmo]').forEach(s=>{m[s.dataset.pmo]={p:s.value,m:document.querySelector(`#p-pemetaan [data-pmx="${s.dataset.pmo}"]`).value}});P.objmap=m;save()});
+  const kin=$('pmKin');if(kin)kin.onchange=()=>{P.cfg.kin=kin.value;save()};
+  $('pmSam').onchange=e=>{P.cfg.samakan=e.target.checked;save()};
+  $('pmRun').onclick=()=>{msg('pmRunM','Memproses…');setTimeout(()=>{try{run();page();msg('pmRunM',`<span class="ok">Selesai: ${PS.res.out.length} mahasiswa.</span>`);const r=document.querySelector('#p-pemetaan .pm-cards');if(r)r.scrollIntoView({behavior:'smooth',block:'start'})}
+    catch(err){console.error(err);msg('pmRunM',`<span class="bad">Belum bisa diproses: ${esc(err.message||err)}</span>`)}},20)};
+  const Z=PS.res;if(!Z)return;
+  $('pmDl').onclick=async()=>{try{const b=await fillWb(Z);await saveFile(xName('Nilai_Pemetaan','xlsx'),new Blob([b],{type:XT}),$('pmMsg2'))}catch(err){console.error(err);msg('pmMsg2',`<span class="bad">Gagal: ${esc(err.message||err)}</span>`)}};
+  $('pmImp').onclick=async()=>{if(String(st.paste||'').trim()&&!confirm('Nilai di Rekap ketercapaian mata kuliah ini akan diganti dengan hasil pemetaan. Lanjutkan?'))return;
+    try{const b=await fillWb(Z);await importFile(new File([b],'Pemetaan_nilai.xlsx',{type:XT}));const K=rekap(st,R,String(st.paste||'').split('\n').slice(1));
+      const mis=K.stud.filter(s=>{const z=Z.out.find(o=>o.nim===s.nim);return z&&z.NA!=null&&Math.abs(s.na-z.NA)>=0.005}).length;
+      msg('pmMsg2',`<span class="ok">${K.stud.length} mahasiswa dimasukkan ke Rekap ketercapaian.</span>`+(Z.cfg.samakan?(mis?` <span class="bad">${mis} nilai akhir di Rekap berbeda dari nilai resmi.</span>`:' Nilai akhir di Rekap sama dengan nilai resmi.'):'')+' Catatan metodologi perlu dicantumkan di laporan CPL.')}
+    catch(err){console.error(err);msg('pmMsg2',`<span class="bad">Gagal: ${esc(err.message||err)}</span>`)}};
+  document.querySelectorAll('#p-pemetaan [data-pmm]').forEach(x=>x.onchange=()=>{const M=migGet();const r=M.rows[+x.dataset.pmm];r[x.dataset.f]=x.dataset.f==='sks'?(parseFloat(String(x.value).replace(',','.'))||0):x.value.trim();migSave(M);page()});
+  $('pmMigT').onchange=()=>{const M=migGet();M.title=$('pmMigT').value;migSave(M)};
+  $('pmMig').onclick=async()=>{try{const b=await migWb();await saveFile(`Migrasi_Nilai_OBE_${fileBase()}.xlsx`,new Blob([b],{type:XT}),$('pmMsg3'));msg('pmMsg3',`<span class="ok">File diunduh.</span> ${esc(migCheck(migGet()).txt)}`)}catch(err){console.error(err);msg('pmMsg3',`<span class="bad">Gagal: ${esc(err.message||err)}</span>`)}}};
+
+SHELL_PAGES.splice(SHELL_PAGES.findIndex(p=>p.id==='rekap')+1,0,
+ {id:'pemetaan',grp:'Evaluasi',ic:'⇄',t:'Pemetaan nilai',crumb:'Evaluasi',d:'Ubah data nilai asli (per objek praktikum, skor per soal, atau daftar nilai SIAKAD) menjadi nilai per komponen untuk Rekap ketercapaian, lalu buat format Migrasi Nilai OBE.'});
+UX2_GUIDE.pemetaan={todo:['Muat data nilai asli dan daftar nilai resmi (PDF atau Excel SIAKAD).','Atur pemetaan objek ke pertemuan, lalu tekan Proses.','Periksa kolom Penyesuaian dan catatan, lalu masukkan ke Rekap atau unduh format Migrasi OBE.'],sys:'Penyesuaian ke nilai resmi selalu sama besar untuk semua komponen seorang mahasiswa dan tercatat di file unduhan, supaya tidak tertukar dengan skor asli.'};
+XT_IDS.push('pemetaan');XT_PAGE.pemetaan=page;
+{const s=document.createElement('style');s.textContent='.pm-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 12px}.pm-card{border:1px solid var(--line);border-radius:6px;padding:10px}.pm-card b{display:block;font-size:24px;line-height:1.15}.bp-tab td.bad{color:var(--bad,#b02a14);font-weight:600}#p-pemetaan label.pm-chk{display:flex;flex-direction:row;align-items:flex-start;gap:10px;margin:12px 0}#p-pemetaan label.pm-chk input{width:auto;min-height:0;margin-top:3px;flex:none}';document.head.append(s)}
+}
+
 }
