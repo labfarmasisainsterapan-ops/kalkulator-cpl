@@ -3177,7 +3177,7 @@ const readMap=()=>{const map={},mx={};document.querySelectorAll('#p-pemetaan [da
 
 /* ---------- inti ---------- */
 const run=()=>{const P=pmS();const cols=pmCols();const W=pmWeights();const warn=[...PS.srcWarn];if(!cols.length)throw new Error('mata kuliah aktif belum punya komponen berbobot. Lengkapi Komponen penilaian dulu.');
-  const cfg={kin:P.cfg.kin||'rata3',samakan:P.cfg.samakan!==false};const ros=parseRoster(P.roster);const out=[];let mode='';
+  const cfg={kin:P.cfg.kin||'rata3',samakan:P.cfg.samakan!==false,isi:P.cfg.isi!==false};const ros=parseRoster(P.roster);const out=[];let mode='';
   if(R.prak){
     const PO=pdfOnly();const ps=pmPerts(cols);let map={},mx={};
     if(PO){Object.keys(ps).forEach(p=>{map[p]=+p;mx[p]=100});mode='siakad'}
@@ -3186,7 +3186,7 @@ const run=()=>{const P=pmS();const cols=pmCols();const W=pmWeights();const warn=
     const pv=Object.values(map).filter(Boolean);if(new Set(pv).size!==pv.length)throw new Error('ada dua objek yang dipetakan ke pertemuan yang sama');
     R.rows.forEach((r,i)=>{if(!Object.values(map).some(p=>p&&ps[p]===i))warn.push(`${r.kode} belum punya objek; kolom pertemuannya kosong.`)});
     const other=[...new Set(cols.filter(c=>c.kind!=='benar'&&!/^uap$/i.test(c.kindName)&&!/laporan/i.test(c.kindName)&&!/kinerja|praktik/i.test(c.kindName)).map(c=>c.kindName))];
-    if(other.length)warn.push(`Komponen ${other.join(', ')} tidak ada di data asli, jadi dikosongkan. Kalkulator menghitung komponen kosong sebagai 0.`);
+    if(other.length)warn.push(cfg.isi?`Komponen ${other.join(', ')} tidak ada di data asli; diisi perkiraan dari komponen lain pada Sub-CPMK yang sama (lihat catatan metodologi).`:`Komponen ${other.join(', ')} tidak ada di data asli, jadi dikosongkan. Kalkulator menghitung kolom kosong sebagai 0, sehingga nilai lain terdorong naik saat disamakan dengan nilai resmi.`);
     if(PO)warn.push('Mode hanya SIAKAD: rincian per pertemuan dan per soal tidak tersedia; setiap pertemuan diisi nilai rekap yang sama (perkiraan).');
     const p2o={};Object.entries(map).forEach(([o,p])=>{if(p)p2o[p]=+o});
     const raw=s0=>{const flags=[];const att=s0.att??100;const Kc={},Lr={};
@@ -3211,7 +3211,15 @@ const run=()=>{const P=pmS();const cols=pmCols();const W=pmWeights();const warn=
       return c.kind==='benar'?Math.max(0,Math.min(c.N,Math.round(v/100*c.N))):r2(v)});
       const off=rmap[r.nim];out.push({nim:r.nim,nama:r.nama||off?.nama||'',NA:r.c.na??off?.NA??null,huruf:r.c.huruf||off?.huruf||null,base:vals,flags:[...new Set(flags)]})})}
   if(!out.length)throw new Error('tidak ada mahasiswa yang bisa diproses');
-  out.forEach(z=>{z.naRaw=naOf(cols,W,z.base);
+  out.forEach(z=>{z.raw=z.base.slice();z.imp=[];
+    if(cfg.isi){const b=z.base.slice();const sc=(i)=>b[i]==null?null:scoreOf(cols[i],b[i]);
+      /* 1) pertemuan kosong: rata-rata pertemuan lain dari komponen yang sama */
+      cols.forEach((c,i)=>{if(b[i]!=null)return;const o=cols.map((d,j)=>d.to===c.to&&z.base[j]!=null?scoreOf(d,z.base[j]):null).filter(v=>v!=null);if(o.length){b[i]=valOf(c,o.reduce((x,y)=>x+y,0)/o.length);z.imp.push(c.head)}});
+      /* 2) komponen tanpa data sama sekali: rata-rata berbobot komponen lain pada Sub-CPMK yang sama, lalu seluruh komponen */
+      cols.forEach((c,i)=>{if(b[i]!=null)return;let s=0,w=0;cols.forEach((d,j)=>{if(j!==i&&d.sub===c.sub&&z.base[j]!=null){s+=scoreOf(d,z.base[j])*d.w;w+=d.w}});
+        if(!w)cols.forEach((d,j)=>{if(z.base[j]!=null){s+=scoreOf(d,z.base[j])*d.w;w+=d.w}});if(w){b[i]=valOf(c,s/w);z.imp.push(c.head)}});
+      z.base=b;if(z.imp.length)z.flags.push(`${z.imp.length} kolom kosong diisi perkiraan`)}
+    z.naRaw=naOf(cols,W,z.base);
     if(cfg.samakan&&z.NA!=null){const q=reconcile(cols,W,z.base,z.NA);z.vals=q.vals;z.S=q.S;z.na=q.na;if(Math.abs(z.na-z.NA)>=0.005)z.flags.push(`nilai akhir masih berbeda ${f2(z.na-z.NA)} dari nilai resmi`);if(q.clamped)z.flags.push('sebagian komponen mentok di 0 atau 100')}
     else{z.vals=z.base;z.S=0;z.na=z.naRaw;if(z.NA!=null&&Math.abs(z.na-z.NA)>=0.005)z.flags.push(`beda ${f2(z.na-z.NA)} dari nilai resmi`)}
     z.subs=subOf(cols,W,z.vals);z.subsRaw=subOf(cols,W,z.base);
@@ -3226,6 +3234,8 @@ const noteText=Z=>{const amb=+st.amb||70;const adj=Z.out.filter(z=>Math.abs(z.S)
     :Z.mode==='asli'?`data nilai praktikum per objek dan skor ujian praktik per soal (pemetaan objek: ${Object.entries(Z.map||{}).filter(([,p])=>p).map(([o,p])=>`objek ${o} → P${p}`).join(', ')}). Kinerja diambil dari ${Z.cfg.kin==='praktik'?'nilai praktik per objek':'rata-rata nilai praktik, kehadiran, dan sikap per objek'}, Laporan dari nilai laporan per objek, dan UAP per Sub-CPMK dari jumlah skor soal terkait dibagi skor maksimal × 100`
     :`rekap nilai komponen (Tugas, UTS, UAS) pada ${PS.xl?PS.xl.files.join(', '):'file Excel'}. Jumlah benar UTS/UAS tiap Sub-CPMK diperkirakan dari persentase nilai ujian, sehingga Sub-CPMK yang diuji pada ujian yang sama mendapat persentase benar yang sama`;
   let t=`Nilai komponen Sub-CPMK pada mata kuliah ${st.id.mk||''}${st.id.ta?' TA '+st.id.ta:''} diambil dari ${src}.`;
+  const imp=Z.out.filter(z=>z.imp&&z.imp.length);if(imp.length){const heads=[...new Set(imp.flatMap(z=>z.imp))];const kinds=[...new Set(heads.map(h=>(Z.cols.find(c=>c.head===h)||{}).kindName).filter(Boolean))];
+    t+=` Kolom yang tidak punya data asli (${kinds.join(', ')}; ${heads.length} kolom pada ${imp.length} mahasiswa) diisi perkiraan: pertemuan tanpa objek dengan rata-rata pertemuan lain dari komponen yang sama, dan komponen yang tidak tercatat dengan rata-rata berbobot komponen lain mahasiswa itu pada Sub-CPMK yang sama. Nilai perkiraan ini bukan hasil pengukuran.`}
   if(Z.cfg.samakan&&adj.length)t+=` Agar nilai akhir sama dengan nilai akhir resmi, ${adj.length} dari ${Z.out.length} mahasiswa mendapat satu penyesuaian yang sama besar pada semua komponennya (rata-rata ${f2(avgS)} poin, terbesar ${f2(maxS)} poin; rincian per mahasiswa di sheet "Penyesuaian"). Penyesuaian ini tidak berasal dari skor rubrik, lembar periksa, atau jawaban ujian. Sub-CPMK di bawah ${amb}: ${fRaw} pada data asli, ${fAdj} setelah penyesuaian.`;
   else if(Z.cfg.samakan)t+=' Nilai akhir hasil perhitungan sudah sama dengan nilai akhir resmi tanpa penyesuaian.';
   else t+=' Nilai tidak disesuaikan dengan nilai akhir resmi; selisihnya dicatat per mahasiswa.';
@@ -3243,10 +3253,10 @@ const fillWb=async Z=>{await loadJS('lib/exceljs.min.js');const buf=await (await
     row.getCell(1).value=i+1;row.getCell(2).value=z.nim;row.getCell(3).value=z.nama;z.v.forEach((v,k)=>{row.getCell(idx[k]).value=v==null?null:v});row.commit()});
   put(ws,Z.out.map(z=>({nim:z.nim,nama:z.nama,v:z.vals})));
   const A=wb.addWorksheet('Data asli');for(let c=1;c<=nc;c++){const s=ws.getCell(hr,c);const d=A.getCell(hr,c);d.value=s.value;d.style=JSON.parse(JSON.stringify(s.style||{}));A.getColumn(c).width=ws.getColumn(c).width}
-  A.getCell(1,1).value='Nilai komponen dari data asli, sebelum penyesuaian ke nilai akhir resmi';A.getCell(1,1).font={bold:true,size:12};put(A,Z.out.map(z=>({nim:z.nim,nama:z.nama,v:z.base})));
+  A.getCell(1,1).value='Nilai komponen dari data asli, sebelum penyesuaian ke nilai akhir resmi';A.getCell(1,1).font={bold:true,size:12};put(A,Z.out.map(z=>({nim:z.nim,nama:z.nama,v:z.raw})));
   const P=wb.addWorksheet('Penyesuaian');P.columns=[{width:5},{width:14},{width:32},{width:16},{width:16},{width:18},{width:40}];
-  P.addRow(['No','NIM','Nama','Nilai akhir dari data asli','Nilai akhir resmi','Penyesuaian per komponen (poin)','Catatan']).font={bold:true};
-  Z.out.forEach((z,i)=>P.addRow([i+1,z.nim,z.nama,z.naRaw,z.NA,r2(z.S),z.flags.join('; ')]));
+  P.addRow(['No','NIM','Nama','Nilai akhir dari data asli (setelah kolom kosong diisi)','Nilai akhir resmi','Penyesuaian per komponen (poin)','Catatan','Kolom yang diisi perkiraan']).font={bold:true};P.getColumn(8).width=60;
+  Z.out.forEach((z,i)=>P.addRow([i+1,z.nim,z.nama,z.naRaw,z.NA,r2(z.S),z.flags.join('; '),z.imp.join('; ')]));
   const N=wb.addWorksheet('Catatan metodologi');N.getColumn(1).width=120;N.getCell(1,1).value=noteText(Z);N.getCell(1,1).alignment={wrapText:true,vertical:'top'};N.getRow(1).height=180;
   return wb.xlsx.writeBuffer()};
 
@@ -3311,6 +3321,7 @@ const page=()=>{const h=xHost('pemetaan');if(!h)return;const P=pmS();const cols=
    <div class="panel"><h3>2. Atur dan proses</h3>
      ${prak?`<h4>Objek praktikum → pertemuan, dan skor maksimal soal ujian</h4><div class="bp-wrap"><table class="bp-tab"><thead><tr><th>Objek</th><th>Pertemuan (Sub-CPMK)</th><th class="n">Skor maks. soal</th></tr></thead><tbody>${objRows(cols)}</tbody></table></div>
      <label>Isi kolom Kinerja dari<select id="pmKin"><option value="rata3"${P.cfg.kin!=='praktik'?' selected':''}>Rata-rata Praktik, Kehadiran, Attitude</option><option value="praktik"${P.cfg.kin==='praktik'?' selected':''}>Praktik saja</option></select></label>`:''}
+     <label class="pm-chk"><input type="checkbox" id="pmIsi"${P.cfg.isi!==false?' checked':''}> Isi kolom kosong dengan perkiraan: pertemuan tanpa objek memakai rata-rata pertemuan lain dari komponen yang sama; komponen yang tidak ada di data asli (mis. Responsi) memakai rata-rata berbobot komponen lain mahasiswa itu pada Sub-CPMK yang sama. Kolom yang diisi dicatat di sheet "Penyesuaian"</label>
      <label class="pm-chk"><input type="checkbox" id="pmSam"${P.cfg.samakan!==false?' checked':''}> Samakan nilai akhir dengan nilai resmi: selisih ditutup dengan satu penyesuaian yang sama untuk semua komponen seorang mahasiswa, dan dicatat di sheet "Penyesuaian"</label>
      <div class="row"><button type="button" class="pri" id="pmRun">Proses</button></div><p class="note" id="pmRunM"></p></div>${resHtml}`;
   bind()};
@@ -3337,6 +3348,7 @@ const bind=()=>{const P=pmS();
   document.querySelectorAll('#p-pemetaan [data-pmo],#p-pemetaan [data-pmx]').forEach(x=>x.onchange=()=>{const m={};document.querySelectorAll('#p-pemetaan [data-pmo]').forEach(s=>{m[s.dataset.pmo]={p:s.value,m:document.querySelector(`#p-pemetaan [data-pmx="${s.dataset.pmo}"]`).value}});P.objmap=m;save()});
   const kin=$('pmKin');if(kin)kin.onchange=()=>{P.cfg.kin=kin.value;save()};
   $('pmSam').onchange=e=>{P.cfg.samakan=e.target.checked;save()};
+  $('pmIsi').onchange=e=>{P.cfg.isi=e.target.checked;save()};
   $('pmRun').onclick=()=>{msg('pmRunM','Memproses…');setTimeout(()=>{try{run();page();msg('pmRunM',`<span class="ok">Selesai: ${PS.res.out.length} mahasiswa.</span>`);const r=document.querySelector('#p-pemetaan .pm-cards');if(r)r.scrollIntoView({behavior:'smooth',block:'start'})}
     catch(err){console.error(err);msg('pmRunM',`<span class="bad">Belum bisa diproses: ${esc(err.message||err)}</span>`)}},20)};
   const Z=PS.res;if(!Z)return;
