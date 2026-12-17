@@ -3109,7 +3109,7 @@ const pmCols=()=>tplCols(R).map(c=>{const i=R.rows.findIndex(r=>c.to.endsWith(' 
   return{...c,sub:i,kode,kindName:kind,p:pm?+pm[1]:null}});
 const pmWeights=()=>{const K=rekap(st,R,[]);const w={};K.cols.forEach(c=>w[c.nama]=c.w);return w};
 const scoreOf=(c,v)=>c.kind==='benar'?v/c.N*100:v;
-const valOf=(c,s)=>c.kind==='benar'?r2(cl(s)*c.N/100):r2(cl(s));
+const valOf=(c,s)=>c.kind==='benar'?Math.round(cl(s)*c.N/100*1e4)/1e4:r2(cl(s)); /* jumlah benar 4 desimal: 2 desimal membuat nilai akhir meleset s.d. ±0,07 bila butir per Sub-CPMK sedikit */
 /* nilai akhir seperti yang dihitung Rekap setelah impor: rata-rata kolom per komponen (4 desimal), lalu Σ nilai × bobot */
 const naOf=(cols,W,vals)=>{const acc={};cols.forEach((c,i)=>{if(vals[i]==null)return;(acc[c.to]=acc[c.to]||[]).push(scoreOf(c,vals[i]))});
   let t=0;for(const k in W){const a=acc[k];const m=a&&a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length*1e4)/1e4:0;t+=cl(m)*W[k]}return Math.round(t/100*100)/100};
@@ -3381,6 +3381,83 @@ SHELL_PAGES.splice(SHELL_PAGES.findIndex(p=>p.id==='rekap')+1,0,
 UX2_GUIDE.pemetaan={todo:['Muat data nilai asli dan daftar nilai resmi (PDF atau Excel SIAKAD).','Atur pemetaan objek ke pertemuan, lalu tekan Proses.','Periksa kolom Penyesuaian dan catatan, lalu masukkan ke Rekap atau unduh format Migrasi OBE.'],sys:'Penyesuaian ke nilai resmi selalu sama besar untuk semua komponen seorang mahasiswa dan tercatat di file unduhan, supaya tidak tertukar dengan skor asli.'};
 XT_IDS.push('pemetaan');XT_PAGE.pemetaan=page;
 {const s=document.createElement('style');s.textContent='.pm-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 12px}.pm-card{border:1px solid var(--line);border-radius:6px;padding:10px}.pm-card b{display:block;font-size:24px;line-height:1.15}.bp-tab td.bad{color:var(--bad,#b02a14);font-weight:600}.pm-recon{border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:0 0 12px}#p-pemetaan label.pm-chk{display:flex;flex-direction:row;align-items:flex-start;gap:10px;margin:12px 0}#p-pemetaan label.pm-chk input{width:auto;min-height:0;margin-top:3px;flex:none}';document.head.append(s)}
+}
+
+/* ===== Rekap gabungan seluruh kelas (v3.12) =====
+   Satu mata kuliah biasanya disimpan sebagai beberapa entri (satu per kelas, dibuat dengan "Duplikat").
+   Halaman ini menggabungkan nilai semua kelas yang struktur penilaiannya sama, lalu memakai fungsi rekap()
+   dan laporan yang sudah ada tanpa mengubah rumus: data mahasiswa semua kelas cukup disatukan. */
+{
+const GB={sel:{}};
+const gbKey=s=>String((s.id&&s.id.kode)||'').toUpperCase().replace(/\s+/g,'');
+const gbMk=s=>String((s.id&&s.id.mk)||'').toLowerCase().replace(/\s+/g,' ').trim();
+const gbCols=(s,Rx)=>rekap(s,Rx,[]).cols.map(c=>c.nama+'|'+(+c.w).toFixed(4)).join(';');
+const gbKls=(s,id)=>String((s.id&&s.id.kelas)||'').trim()||libLabel(id);
+/* semua entri mata kuliah yang sama dengan mata kuliah aktif */
+function gbList(){const key=gbKey(st),mk=gbMk(st);const R0=calc(st);const sig0=gbCols(st,R0);const out=[];
+  for(const [id,it] of Object.entries(lib.items)){const act=id===lib.active;const s=act?st:it.st;if(!s||!s.subs)continue;
+    const same=key?gbKey(s)===key:(mk&&gbMk(s)===mk);if(!same)continue;
+    const s2=act?s:libNorm(structuredClone(s));const Rx=calc(s2);const K=rekap(s2,Rx,String(s2.paste||'').split(/\r?\n/));
+    const contoh=K.stud.length&&K.stud.every(x=>/^CTH-/.test(x.nim));let why='';
+    if(!K.stud.length)why='belum ada nilai';else if(contoh)why='masih data contoh rekaan';else if(s2.mode!==st.mode)why='jenis berbeda (teori/praktikum)';else if(gbCols(s2,Rx)!==sig0)why='komponen atau bobot penilaian berbeda dari mata kuliah aktif';
+    out.push({id,act,s:s2,R:Rx,K,kls:gbKls(s2,id),why})}
+  out.sort((a,b)=>a.kls.localeCompare(b.kls,'id',{numeric:true}));
+  out.forEach(x=>{if(!(x.id in GB.sel))GB.sel[x.id]=!x.why});return out}
+/* state gabungan: salinan mata kuliah aktif, nilai semua kelas terpilih disatukan */
+function gbState(L){const use=L.filter(x=>!x.why&&GB.sel[x.id]);if(!use.length)throw new Error('pilih sekurang-kurangnya satu kelas yang sudah berisi nilai.');
+  const m=structuredClone(st);const lines=[];
+  use.forEach(x=>x.K.stud.forEach(s=>lines.push([s.nim,`${s.nama} [${x.kls}]`,...s.v.map((v,j)=>s.blank[j]?'':String(v))].join('\t'))));
+  m.paste=lines.join('\n');
+  const dos=[];use.forEach(x=>String(x.s.id.dosen||'').split(/\s*[;\n]\s*/).map(t=>t.trim()).filter(Boolean).forEach(d=>{if(!dos.includes(d))dos.push(d)}));
+  m.id={...m.id,kelas:`Semua kelas (${use.map(x=>x.kls).join(', ')})`,dosen:dos.join('; ')};
+  const tas=[...new Set(use.map(x=>String(x.s.id.ta||'').trim()).filter(Boolean))];if(tas.length>1)m.id.ta=tas.join(' / ');
+  m.tl={};m.tj={};m.rek=[];m.auto=true;m.contoh='';return{m,use}}
+function gbWith(L,fn){const k=st,kr=R;const G=gbState(L);let out;try{st=G.m;R=calc(st);out=fn(G)}finally{st=k;R=kr}return out}
+const gbNim=use=>{const seen={},dup=[];use.forEach(x=>x.K.stud.forEach(s=>{if(seen[s.nim]&&seen[s.nim]!==x.kls)dup.push(`${s.nim} (${seen[s.nim]} dan ${x.kls})`);else seen[s.nim]=x.kls}));return dup};
+/* baris perbandingan per kelas + gabungan */
+function gbRows(L){const use=L.filter(x=>!x.why&&GB.sel[x.id]);const rows=use.map(x=>({kls:x.kls,K:x.K}));
+  if(use.length){const K=gbWith(L,()=>rekap(st,R,String(st.paste).split(/\r?\n/)));rows.push({kls:'Gabungan',K,tot:1})}return rows}
+const gbCell=(s,amb)=>s?{v:`${fmt(s.avg,1)} (${fmt(s.p*100,0)}%)`,ok:s.ok}:{v:'–',ok:null};
+function gbTableModel(rows,amb){const R0=R;const lul=K=>K.lIdx<0?'–':`${K.stud.filter(s=>K.lulusOf(s.h)).length} (${fmt(K.stud.filter(s=>K.lulusOf(s.h)).length/K.stud.length*100,0)}%)`;
+  const head=['Kelas','Mhs','Nilai akhir',...R0.cpmks.map(c=>c.kode),...R0.cpls.map(c=>c.kode),'Lulus'];
+  const body=rows.map(r=>[r.kls,String(r.K.stud.length),fmt(r.K.S.na?r.K.S.na.avg:null,1),...r.K.S.cp.map(s=>gbCell(s,amb)),...r.K.S.cl.map(s=>gbCell(s,amb)),lul(r.K)]);return{head,body}}
+async function gbReport(L,kind){const el=$('gbMsg');el.textContent='Menyusun laporan gabungan…';
+  try{const G0=gbRows(L);const amb=+st.amb||70,pct=+st.pct||75;const T=gbTableModel(G0,amb);
+    const {M,dup}=gbWith(L,G=>{const awal=st.repFmt==='awal';const M=awal?reportModelAwal():reportModel();
+      const ncol=T.head.length;const w0=[14,6,9];const rest=Math.max(4,(100-29-8)/(ncol-4));
+      const tbl={t:'table',font:8,head:T.head,w:[...w0,...Array(ncol-4).fill(rest),8],al:['l','c','c',...Array(ncol-4).fill('c'),'c'],
+        rows:T.body.map((r,i)=>r.map((c,j)=>{const b=G0[i].tot?1:0;if(c&&typeof c==='object')return{v:c.v,s:c.ok===false?'low':null,b};return b?{v:c,b:1}:c}))};
+      const ins=[{t:'h2',text:'Perbandingan ketercapaian antarkelas'},tbl,
+        {t:'note',text:`Isi sel: rata-rata (persentase mahasiswa ≥ ${fmt(amb)}). Kriteria tercapai sama dengan bagian E: rata-rata ≥ ${fmt(amb)} dan ≥ ${fmt(pct)}% mahasiswa ≥ ${fmt(amb)}. Baris Gabungan dihitung dari seluruh mahasiswa, bukan rata-rata nilai kelas. Tanda [kelas] di akhir nama mahasiswa pada bagian C dan D menunjukkan kelasnya.`}];
+      const i=M.findIndex(b=>b.t==='h'&&/^F\./.test(b.text||''));M.splice(i<0?M.length:i,0,...ins);return{M,dup:gbNim(G.use)}});
+    const blob=kind==='docx'?await makeDocx(M):await makePdf(M);
+    await saveFile(`Rekap_Ketercapaian_CPMK_${fileBase()}_Semua_Kelas.${kind}`,blob,el);
+    if(dup.length)el.innerHTML+=` <span class="bad">NIM muncul di lebih dari satu kelas: ${esc(dup.slice(0,5).join('; '))}${dup.length>5?' …':''}.</span>`}
+  catch(e){console.error(e);el.innerHTML=`<span class="bad">Laporan gabungan gagal dibuat: ${esc(e.message||e)}</span>`}}
+const page=()=>{const h=xHost('gabungan');if(!h)return;const L=gbList();const amb=+st.amb||70;
+  const ok=L.filter(x=>!x.why);const G0=gbRows(L);const T=gbTableModel(G0,amb);const use=L.filter(x=>!x.why&&GB.sel[x.id]);const dup=gbNim(use);
+  const nm=st.id.mk||'mata kuliah ini';
+  h.innerHTML=`<div class="panel"><h3 style="margin-top:0">Kelas yang digabung – ${esc(nm)}${st.id.kode?' ('+esc(st.id.kode)+')':''}</h3>
+   <p class="note">Diambil dari daftar mata kuliah tersimpan yang kode MK-nya sama dengan mata kuliah aktif (tanpa kode: nama MK sama). Setiap kelas disimpan sebagai entri sendiri, misalnya dengan tombol <b>Duplikat</b> lalu isi Kelas dan nilainya. Struktur penilaian, batas ketercapaian, konversi huruf, dan identitas laporan memakai mata kuliah aktif.</p>
+   <div class="bp-wrap"><table class="bp-tab"><thead><tr><th></th><th>Kelas</th><th>Entri tersimpan</th><th class="n">Mahasiswa</th><th class="n">Rata-rata nilai akhir</th><th>Keterangan</th></tr></thead><tbody>
+   ${L.map(x=>`<tr><td><input type="checkbox" data-gb="${esc(x.id)}" ${GB.sel[x.id]&&!x.why?'checked':''} ${x.why?'disabled':''} style="width:auto;min-height:0"></td><td>${esc(x.kls)}${x.act?' <span class="note">(aktif)</span>':''}</td><td>${esc(libLabel(x.id))}</td><td class="n">${x.K.stud.length}</td><td class="n">${x.K.S.na?fmt(x.K.S.na.avg,1):'–'}</td><td class="${x.why?'bad':'ok'}">${x.why?esc(x.why):'siap digabung'}</td></tr>`).join('')}
+   </tbody></table></div>
+   ${L.length<2?`<p class="note"><span class="warn">Baru ${L.length} entri untuk mata kuliah ini.</span> Untuk kelas lain: pilih mata kuliah ini, tekan <b>Duplikat</b> di menu kiri, isi Kelas di identitas, lalu impor atau tempel nilai kelas itu di halaman Rekap ketercapaian.</p>`:''}
+   ${dup.length?`<p class="note"><span class="bad">NIM muncul di lebih dari satu kelas:</span> ${esc(dup.slice(0,8).join('; '))}${dup.length>8?' …':''}. Periksa agar mahasiswa tidak terhitung dua kali.</p>`:''}</div>
+   <div class="panel"><h3 style="margin-top:0">Perbandingan ketercapaian</h3>
+   ${use.length?`<p class="note">Sel berisi rata-rata dan, dalam kurung, persentase mahasiswa ≥ ${fmt(amb)}. Merah = belum tercapai. Tercapai bila rata-rata ≥ ${fmt(amb)} dan ≥ ${fmt(+st.pct||75)}% mahasiswa ≥ ${fmt(amb)}.</p>
+   <div class="bp-wrap"><table class="bp-tab"><thead><tr>${T.head.map((x,i)=>`<th${i?' class="n"':''}>${esc(x)}</th>`).join('')}</tr></thead><tbody>
+   ${T.body.map((r,i)=>`<tr${G0[i].tot?' style="font-weight:700"':''}>${r.map((c,j)=>c&&typeof c==='object'?`<td class="n${c.ok===false?' bad':''}">${esc(c.v)}</td>`:`<td${j?' class="n"':''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+   <div class="row" style="margin-top:10px"><button type="button" class="pri" id="gbDocx">Unduh rekap seluruh kelas (Word)</button><button type="button" id="gbPdf">Unduh rekap seluruh kelas (PDF)</button></div>
+   <p class="note">Laporan memakai format yang sama dengan Rekap ketercapaian (bagian A–J) untuk seluruh mahasiswa terpilih, ditambah tabel perbandingan antarkelas sebelum bagian F. Faktor penyebab, tindak lanjut, dan rekomendasi diisi draf otomatis dari data gabungan; isian per kelas tidak ikut.</p>`
+   :`<p class="note">Belum ada kelas terpilih yang berisi nilai.</p>`}
+   <p class="note" id="gbMsg"></p></div>`;
+  h.querySelectorAll('[data-gb]').forEach(c=>c.onchange=()=>{GB.sel[c.dataset.gb]=c.checked;page()});
+  if($('gbDocx'))$('gbDocx').onclick=()=>gbReport(L,'docx');if($('gbPdf'))$('gbPdf').onclick=()=>gbReport(L,'pdf')};
+SHELL_PAGES.splice(SHELL_PAGES.findIndex(p=>p.id==='rekap')+1,0,
+ {id:'gabungan',grp:'Evaluasi',ic:'Σ',t:'Rekap seluruh kelas',crumb:'Evaluasi',d:'Gabungkan nilai semua kelas satu mata kuliah menjadi satu rekap ketercapaian, lengkap dengan perbandingan antarkelas.'});
+UX2_GUIDE.gabungan={todo:['Simpan setiap kelas sebagai entri sendiri (Duplikat, isi Kelas, lalu nilainya).','Periksa daftar kelas yang digabung dan tabel perbandingan.','Unduh rekap seluruh kelas dalam Word atau PDF.'],sys:'Rumus sama dengan Rekap ketercapaian; baris Gabungan dihitung dari semua mahasiswa, bukan rata-rata nilai kelas.'};
+XT_IDS.push('gabungan');XT_PAGE.gabungan=page;
 }
 
 }
