@@ -3186,7 +3186,7 @@ const run=()=>{const P=pmS();const cols=pmCols();const W=pmWeights();const warn=
   if(R.prak){
     const PO=pdfOnly();const ps=pmPerts(cols);let map={},mx={};
     if(PO){Object.keys(ps).forEach(p=>{map[p]=+p;mx[p]=100});mode='siakad'}
-    else{if(!Object.keys(PS.src).length)throw new Error('muat data nilai asli (.xlsx Form Inputan) atau daftar nilai SIAKAD yang memuat Kehadiran, Tugas, UTS, UAS, Atitude');({map,mx}=readMap());mode='asli'}
+    else{if(!Object.keys(PS.src).length){const rs=parseRoster(P.roster);throw new Error(rs.length?`daftar nilai resmi berisi ${rs.length} mahasiswa tetapi hanya nilai akhir. Untuk praktikum dibutuhkan nilai komponen: muat daftar nilai SIAKAD yang memuat Kehadiran, Tugas, UTS, UAS, Atitude (tombol "Impor Excel nilai"), atau file nilai asli Form Inputan.`:`belum ada data untuk ${st.id.mk||'mata kuliah ini'}. Data pemetaan disimpan per mata kuliah, jadi data kelas lain atau mata kuliah teori tidak ikut terbawa. Muat file di bagian 1: daftar nilai SIAKAD (.xls/.xlsx) lewat "Impor Excel nilai", atau file nilai asli Form Inputan (.xlsx).`)}({map,mx}=readMap());mode='asli'}
     PS.lastMap=map;
     const pv=Object.values(map).filter(Boolean);if(new Set(pv).size!==pv.length)throw new Error('ada dua objek yang dipetakan ke pertemuan yang sama');
     R.rows.forEach((r,i)=>{if(!Object.values(map).some(p=>p&&ps[p]===i))warn.push(`${r.kode} belum punya objek; kolom pertemuannya kosong.`)});
@@ -3208,7 +3208,7 @@ const run=()=>{const P=pmS();const cols=pmCols();const W=pmWeights();const warn=
       PS.skip.push({nim:r.nim,nama:r.nama,why:PO?'tidak punya nilai komponen di daftar':'ada di daftar resmi tetapi tidak ada di data asli'});continue}
       const z=raw(s0);if(est)z.flags.unshift('tidak ada di data asli; dipakai nilai rekap SIAKAD (perkiraan, sama di semua pertemuan)');out.push({nim:r.nim,nama:r.nama,NA:r.NA,huruf:r.huruf,base:z.vals,flags:z.flags,est})}
   }else{
-    if(!PS.xl)throw new Error('muat Excel nilai komponen (Tugas, UTS, UAS) lewat tombol "Impor Excel nilai"');mode='teori';
+    if(!PS.xl)throw new Error(`belum ada Excel nilai komponen untuk ${st.id.mk||'mata kuliah ini'}. Muat daftar nilai SIAKAD (Tugas, UTS, UAS) lewat tombol "Impor Excel nilai" di bagian 1; data pemetaan disimpan per mata kuliah.`);mode='teori';
     const K=PS.xl.keys;const need=[...new Set(cols.map(c=>c.kind==='benar'?c.kindName.toLowerCase():/tugas/i.test(c.kindName)?'tugas':c.kindName.toLowerCase()))];const miss=need.filter(k=>!K.includes(k));
     if(miss.length)throw new Error(`kolom ${miss.join(', ')} tidak ada di Excel nilai`);
     const ign=['atitude','kehadiran','praktik','laporan','uap'].filter(k=>K.includes(k));if(ign.length)warn.push(`Kolom ${ign.map(k=>XL_LABEL[k]).join(', ')} di Excel tidak punya padanan di mata kuliah ini, jadi tidak ikut dihitung.`);
@@ -3326,7 +3326,7 @@ const page=()=>{const h=xHost('pemetaan');if(!h)return;const P=pmS();const cols=
      <p class="note" id="pmMigC">${esc(migCheck(migGet()).txt)}</p><div class="row"><button type="button" class="pri" id="pmMig">Unduh format Migrasi Nilai OBE (.xlsx)</button></div><p class="note" id="pmMsg3"></p></div>`})():'';
   h.innerHTML=`<div class="panel"><p class="note">Mata kuliah aktif: <b>${esc(st.id.mk||'belum diberi nama')}</b> (${prak?'praktikum':'teori'}), ${cols.length} kolom nilai. Struktur kolom mengikuti Komponen penilaian, jadi lengkapi halaman itu dulu.</p></div>
    <div class="panel"><h3>1. Muat data</h3><div class="row">
-     ${prak?'<label class="filebtn">Data nilai asli (.xlsx, boleh lebih dari satu)<input type="file" id="pmSrc" accept=".xlsx" multiple></label>':''}
+     ${prak?'<label class="filebtn">Data nilai asli (.xlsx, boleh lebih dari satu)<input type="file" id="pmSrc" accept=".xlsx,.xls" multiple></label>':''}
      <label class="filebtn">Impor PDF daftar nilai SIAKAD<input type="file" id="pmPdf" accept=".pdf,application/pdf" multiple></label>
      <label class="filebtn">Impor Excel nilai (.xls/.xlsx)<input type="file" id="pmXl" accept=".xls,.xlsx" multiple></label></div>
      <p class="note" id="pmMsg">${prak?(Object.keys(PS.src).length?`Data asli: ${esc(PS.srcFiles.join(', '))} — ${Object.keys(PS.src).length} mahasiswa, objek ${PS.objs.join(', ')}.`:'Data asli: format sheet "Form Inputan" (per objek: Laporan, Praktik, Kehadiran) dan "Nilai Ujian" (skor per soal).'):(PS.xl?`Excel nilai: ${esc(PS.xl.files.join(', '))} — ${PS.xl.rows.length} mahasiswa, kolom ${PS.xl.keys.filter(k=>XL_LABEL[k]).map(k=>XL_LABEL[k]).join(', ')}.`:'Muat Excel nilai komponen (Tugas, UTS, UAS, nilai akhir).')}</p>
@@ -3341,23 +3341,32 @@ const page=()=>{const h=xHost('pemetaan');if(!h)return;const P=pmS();const cols=
   bind()};
 const msg=(id,html)=>{const e=$(id);if(e)e.innerHTML=html};
 const bind=()=>{const P=pmS();
-  const src=$('pmSrc');if(src)src.onchange=async e=>{PS.src={};PS.srcWarn=[];PS.srcFiles=[];msg('pmMsg','Membaca data asli…');
-    try{for(const f of e.target.files){const{stu,warn}=await parseSrc(await f.arrayBuffer(),f.name);Object.assign(PS.src,stu);PS.srcWarn.push(...warn);PS.srcFiles.push(f.name)}
+  const src=$('pmSrc');if(src)src.onchange=async e=>{const all=[...e.target.files];e.target.value='';if(!all.length)return;
+    /* Daftar nilai SIAKAD (.xls berformat HTML, atau .xlsx tanpa sheet Form Inputan) sering dimuat di kotak ini; alihkan ke pembaca daftar nilai. */
+    const isSrc=async f=>{if(!/\.xlsx$/i.test(f.name))return false;try{const u=new Uint8Array(await f.slice(0,4).arrayBuffer());return u[0]===0x50&&u[1]===0x4B}catch(_){return false}};
+    const fsSrc=[],fsXl=[];for(const f of all)((await isSrc(f))?fsSrc:fsXl).push(f);
+    const note=fsXl.length?`${esc(fsXl.map(f=>f.name).join(', '))} bukan Form Inputan nilai asli; dibaca sebagai daftar nilai SIAKAD. `:'';
+    if(!fsSrc.length){await loadXl(fsXl,note);return}
+    PS.src={};PS.srcWarn=[];PS.srcFiles=[];msg('pmMsg','Membaca data asli…');
+    try{for(const f of fsSrc){const{stu,warn}=await parseSrc(await f.arrayBuffer(),f.name);Object.assign(PS.src,stu);PS.srcWarn.push(...warn);PS.srcFiles.push(f.name)}
       const objs=new Set();Object.values(PS.src).forEach(s=>Object.keys(s.obj).forEach(o=>objs.add(+o)));PS.objs=[...objs].sort((a,b)=>a-b);
       if(!Object.keys(PS.src).length)throw new Error('tidak ada mahasiswa terbaca');PS.res=null;page()}
-    catch(err){PS.src={};msg('pmMsg',`<span class="bad">Data asli tidak terbaca: ${esc(err.message||err)}</span>`)}};
+    catch(err){PS.src={};if(/Form Inputan|NIM/.test(String(err.message||''))){await loadXl(fsSrc.concat(fsXl),`${esc(fsSrc.map(f=>f.name).join(', '))} tidak memuat sheet Form Inputan; dibaca sebagai daftar nilai SIAKAD. `);return}
+      msg('pmMsg',`<span class="bad">Data asli tidak terbaca: ${esc(err.message||err)}</span>`)}
+    if(fsXl.length&&Object.keys(PS.src).length)await loadXl(fsXl,note)};
   $('pmPdf').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;msg('pmRosM','Membaca PDF…');
     try{const all=[],info=[];for(const f of fs){const ls=await pdfLines(await f.arrayBuffer());const rows=parseRoster(ls.join('\n'));const missed=ls.filter(l=>/^\s*\d+\s+\d{8,}/.test(l)&&!rows.some(r=>l.includes(r.nim)));
         all.push(...rows.map(r=>`${r.nim}   ${r.nama}   ${r.comp?r.comp.map(x=>x.toFixed(2)).join('  ')+'   ':''}${r.NA.toFixed(2)}   ${r.huruf||''}`));info.push(`${f.name}: ${rows.length} mahasiswa`+(missed.length?`, ${missed.length} baris tidak terbaca`:''))}
       P.roster=all.join('\n');save();PS.res=null;page();msg('pmRosM',esc(info.join(' · '))+'. Periksa hasilnya di kotak teks; bisa diedit sebelum diproses.')}
     catch(err){msg('pmRosM',`<span class="bad">PDF tidak terbaca: ${esc(err.message||err)}. Salin teks dari PDF lalu tempel di kotak.</span>`)}e.target.value=''};
-  $('pmXl').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;msg('pmMsg','Membaca Excel…');
+  const loadXl=async(fs,pre)=>{msg('pmMsg','Membaca Excel…');
     try{const rows=[],keys=new Set(),info=[];for(const f of fs){const r=await parseXl(await f.arrayBuffer(),f.name);r.rows.forEach(x=>{if(!rows.some(y=>y.nim===x.nim))rows.push(x)});r.keys.forEach(k=>keys.add(k));info.push(...(r.info.length?r.info:[f.name+': kolom NIM tidak ditemukan']))}
       if(!rows.length)throw new Error('tidak ada baris mahasiswa (NIM 8 digit atau lebih)');PS.xl={rows,keys:[...keys],files:fs.map(f=>f.name)};
       if(PS.xl.keys.includes('na')&&['kehadiran','tugas','uts','uas','atitude'].every(k=>PS.xl.keys.includes(k)))P.roster=rows.map(r=>`${r.nim}   ${r.nama}   ${['kehadiran','tugas','uts','uas','atitude'].map(k=>(r.c[k]??0).toFixed(2)).join('  ')}   ${(r.c.na??0).toFixed(2)}   ${r.c.huruf||''}`).join('\n');
       else if(PS.xl.keys.includes('na'))P.roster=rows.filter(r=>r.c.na!=null).map(r=>`${r.nim}\t${r.nama}\t${r.c.na.toFixed(2)}`).join('\n');
-      save();PS.res=null;page();msg('pmMsg',`<span class="ok">${esc(info.join(' · '))}.</span> Kolom terbaca: ${esc(PS.xl.keys.filter(k=>XL_LABEL[k]).map(k=>XL_LABEL[k]).join(', '))}.`)}
-    catch(err){PS.xl=null;msg('pmMsg',`<span class="bad">Excel tidak terbaca: ${esc(err.message||err)}</span>`)}e.target.value=''};
+      save();PS.res=null;page();msg('pmMsg',(pre||'')+`<span class="ok">${esc(info.join(' · '))}.</span> Kolom terbaca: ${esc(PS.xl.keys.filter(k=>XL_LABEL[k]).map(k=>XL_LABEL[k]).join(', '))}.`)}
+    catch(err){PS.xl=null;msg('pmMsg',(pre||'')+`<span class="bad">Excel tidak terbaca: ${esc(err.message||err)}</span>`)}};
+  $('pmXl').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)await loadXl(fs)};
   $('pmRos').oninput=e=>{P.roster=e.target.value;save();const r=parseRoster(P.roster);msg('pmRosM',P.roster.trim()?(r.length?`${r.length} mahasiswa terbaca dari daftar resmi${r.some(x=>x.comp)?' (dengan nilai komponen)':''}.`:'Belum ada baris yang terbaca.'):'')};
   document.querySelectorAll('#p-pemetaan [data-pmo],#p-pemetaan [data-pmx]').forEach(x=>x.onchange=()=>{const m={};document.querySelectorAll('#p-pemetaan [data-pmo]').forEach(s=>{m[s.dataset.pmo]={p:s.value,m:document.querySelector(`#p-pemetaan [data-pmx="${s.dataset.pmo}"]`).value}});P.objmap=m;save()});
   const kin=$('pmKin');if(kin)kin.onchange=()=>{P.cfg.kin=kin.value;save()};
