@@ -3153,7 +3153,12 @@ const XL_KEYS=[['nim',/^(nim|npm|no\.?\s*mhs)$/i],['nama',/^nama/i],['huruf',/hu
  ['kehadiran',/hadir|absen|presensi/i],['uap',/^uap|ujian\s*prak/i],['laporan',/laporan|^lap/i],['praktik',/praktik|kinerja/i],['tugas',/tugas|^tgs/i],['uts',/^uts|tengah/i],['uas',/^uas|akhir\s*sem/i],['atitude',/atit|attit|sikap|afektif/i]];
 const XL_LABEL={tugas:'Tugas',uts:'UTS',uas:'UAS',atitude:'Atitude',kehadiran:'Kehadiran',praktik:'Praktik',laporan:'Laporan',uap:'UAP',na:'Nilai akhir',huruf:'Huruf'};
 const xlNum=v=>{if(v==null||v==='')return null;if(typeof v==='number')return v;const t=String(v).trim().replace(',','.');return/^-?\d+(\.\d+)?$/.test(t)?parseFloat(t):null};
-const parseXl=async(buf,name)=>{await pmLib('lib/xlsx.full.min.js','lib-xlsx');const wb=XLSX.read(new Uint8Array(buf),{type:'array'});const res=[];const keysAll=new Set(),info=[];
+const parseXl=async(buf,name)=>{await pmLib('lib/xlsx.full.min.js','lib-xlsx');const u8=new Uint8Array(buf);
+  /* Ekspor SIAKAD bernama .xls sebenarnya halaman HTML yang diawali spasi/tab; tanpa dipangkas SheetJS membacanya sebagai teks bertab. */
+  let wb;const head=new TextDecoder('utf-8').decode(u8.subarray(0,4096)).replace(/^\uFEFF/,'').trimStart();
+  if(/^<(!doctype|html|head|body|meta|table|style|div|h\d|hr|br|tr|p)\b/i.test(head)){let t=new TextDecoder('utf-8').decode(u8);if(t.includes('\uFFFD'))t=new TextDecoder('windows-1252').decode(u8);
+    t=t.replace(/^\uFEFF/,'').trimStart();if(!/^<(!doctype|html)\b/i.test(t))t='<html><body>'+t+'</body></html>';wb=XLSX.read(t,{type:'string'})}
+  else wb=XLSX.read(u8,{type:'array'});const res=[];const keysAll=new Set(),info=[];
   for(const sn of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:null});
     const hr=rows.findIndex(r=>r&&r.some(c=>c!=null&&/^\s*(nim|npm)\s*$/i.test(String(c))));if(hr<0)continue;
     const H=rows[hr],sub=rows[hr+1]||[];const subIsHdr=!sub.some(c=>c!=null&&/^\d{8,}$/.test(String(c).trim()));
