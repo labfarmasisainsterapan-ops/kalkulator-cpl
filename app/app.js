@@ -3406,7 +3406,9 @@ function gbList(){const key=gbKey(st),mk=gbMk(st);const R0=calc(st);const sig0=g
 /* state gabungan: salinan mata kuliah aktif, nilai semua kelas terpilih disatukan */
 function gbState(L){const use=L.filter(x=>!x.why&&GB.sel[x.id]);if(!use.length)throw new Error('pilih sekurang-kurangnya satu kelas yang sudah berisi nilai.');
   const m=structuredClone(st);const lines=[];
-  use.forEach(x=>x.K.stud.forEach(s=>lines.push([s.nim,`${s.nama} [${x.kls}]`,...s.v.map((v,j)=>s.blank[j]?'':String(v))].join('\t'))));
+  const all=[];use.forEach(x=>x.K.stud.forEach(s=>all.push(s)));
+  all.sort((p,q)=>String(p.nim).localeCompare(String(q.nim),'en',{numeric:true}));
+  all.forEach(s=>lines.push([s.nim,s.nama,...s.v.map((v,j)=>s.blank[j]?'':String(v))].join('\t')));
   m.paste=lines.join('\n');
   const dos=[];use.forEach(x=>String(x.s.id.dosen||'').split(/\s*[;\n]\s*/).map(t=>t.trim()).filter(Boolean).forEach(d=>{if(!dos.includes(d))dos.push(d)}));
   m.id={...m.id,kelas:`Semua kelas (${use.map(x=>x.kls).join(', ')})`,dosen:dos.join('; ')};
@@ -3428,7 +3430,7 @@ async function gbReport(L,kind){const el=$('gbMsg');el.textContent='Menyusun lap
       const tbl={t:'table',font:8,head:T.head,w:[...w0,...Array(ncol-4).fill(rest),8],al:['l','c','c',...Array(ncol-4).fill('c'),'c'],
         rows:T.body.map((r,i)=>r.map((c,j)=>{const b=G0[i].tot?1:0;if(c&&typeof c==='object')return{v:c.v,s:c.ok===false?'low':null,b};return b?{v:c,b:1}:c}))};
       const ins=[{t:'h2',text:'Perbandingan ketercapaian antarkelas'},tbl,
-        {t:'note',text:`Isi sel: rata-rata (persentase mahasiswa ≥ ${fmt(amb)}). Kriteria tercapai sama dengan bagian E: rata-rata ≥ ${fmt(amb)} dan ≥ ${fmt(pct)}% mahasiswa ≥ ${fmt(amb)}. Baris Gabungan dihitung dari seluruh mahasiswa, bukan rata-rata nilai kelas. Tanda [kelas] di akhir nama mahasiswa pada bagian C dan D menunjukkan kelasnya.`}];
+        {t:'note',text:`Isi sel: rata-rata (persentase mahasiswa ≥ ${fmt(amb)}). Kriteria tercapai sama dengan bagian E: rata-rata ≥ ${fmt(amb)} dan ≥ ${fmt(pct)}% mahasiswa ≥ ${fmt(amb)}. Baris Gabungan dihitung dari seluruh mahasiswa, bukan rata-rata nilai kelas. Daftar mahasiswa pada bagian D diurutkan menurut NIM.`}];
       const i=M.findIndex(b=>b.t==='h'&&/^F\./.test(b.text||''));M.splice(i<0?M.length:i,0,...ins);return{M,dup:gbNim(G.use)}});
     const blob=kind==='docx'?await makeDocx(M):await makePdf(M);
     await saveFile(`Rekap_Ketercapaian_CPMK_${fileBase()}_Semua_Kelas.${kind}`,blob,el);
