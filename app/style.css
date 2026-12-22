@@ -220,3 +220,32 @@ body.shell .page>.guide{order:-1}
 /* Analisis bobot */
 .ab-l{list-style:none;margin:0;padding:0}.ab-l li{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}.ab-l li:first-child{border-top:0}.ab-l li>div{min-width:0;overflow-wrap:anywhere}
 .ab-t{flex:0 0 5.6em;font-size:12.5px;font-weight:700;text-align:center;border-radius:6px;padding:3px 0;border:1px solid currentColor}.ab-bad .ab-t{color:var(--bad)}.ab-warn .ab-t{color:light-dark(#8a5a00,#f0b84a)}.ab-ok .ab-t{color:var(--ok)}
+/* ===== v4 ===== */
+.shell [hidden]{display:none!important}
+body.shell label.filebtn{flex-direction:row;align-items:center;justify-content:center;font-size:14px;color:var(--s-ink)}
+.pg-tabs{display:flex;gap:4px;flex-wrap:wrap;margin:16px 0 -14px}
+.pg-tabs a{padding:9px 14px;font-size:14px;font-weight:500;text-decoration:none;border-bottom:2px solid transparent}
+body.shell .pg-tabs a{color:var(--s-mut)}body.shell .pg-tabs a:hover{color:var(--s-ink)}body.shell .pg-tabs a.on{color:var(--s-acc);border-bottom-color:var(--s-acc);font-weight:600}
+.pg-tabs a:focus-visible,.acc>h3:focus-visible,summary:focus-visible{outline:2px solid var(--s-acc);outline-offset:2px;border-radius:6px}
+#pgCrumb:empty{display:none}
+body.shell .guide{padding:10px 16px}body.shell .guide>summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--s-acc)}body.shell .guide[open]>summary{margin-bottom:8px}
+body.shell .acc>h3:first-child{cursor:pointer;display:flex;justify-content:space-between;gap:12px;align-items:center}
+body.shell .acc>h3:first-child::after{content:'';flex:none;width:8px;height:8px;border-right:2px solid var(--s-mut);border-bottom:2px solid var(--s-mut);transform:rotate(-135deg);margin:4px 4px 0}
+body.shell .acc.shut>h3{margin:0}body.shell .acc.shut>h3:first-child::after{transform:rotate(45deg);margin:0 4px 4px}
+body.shell .acc.shut>*:not(h3:first-child){display:none!important}body.shell .acc.shut{padding-top:14px;padding-bottom:14px}
+body.shell #p-rps>.grid2,body.shell #p-rps>.panel.acc{margin-top:10px}body.shell #p-rps>.grid2{align-items:start;gap:10px}body.shell #p-rps>.grid2>.panel{margin-top:0}
+.v4-bar{justify-content:space-between;align-items:center;margin-top:22px}body.shell .v4-h{margin:22px 0 0;font-size:17px}body.shell .v4-bar .v4-h{margin:0}
+.v4-more{margin:10px 0}.v4-more>summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--s-acc)}.v4-more>.row,.v4-more>.scroll{margin-top:8px}
+.v4-uj{display:block;max-width:38em;margin:10px 0}
+.v4-warn{margin:0 0 16px;padding:11px 16px;border-radius:10px;font-size:14px;background:light-dark(#fff6e0,#33270a);border:1px solid light-dark(#ecd398,#5c4614)}
+#sbTgl{display:none}
+body.shell .page>.hero{margin-top:22px}body.shell .page>h3{margin-top:24px}body.shell #p-penilaian>.grid2>.panel:only-child{grid-column:1/-1}body.shell .panel .row+h3,body.shell .panel .idg+h3{margin-top:20px}
+body.shell #headline{font-size:15.5px;line-height:1.4;margin-bottom:12px}
+body.shell #rpsWaktuBox .wktb th,body.shell #rpsWaktuBox .wktb td{padding-left:5px;padding-right:5px}body.shell #rpsWaktuBox .wktb th{white-space:normal;font-size:12px}
+@media(max-width:900px){#side{padding:12px 14px;gap:10px}.sb-brand{border-bottom:0;padding:0}#sbTgl{display:inline-flex;margin-left:auto}#side:not(.open) .sb-nav{display:none}#side.open .sb-nav{flex-direction:column}.sb-mk .lbl{display:none}.pg-tabs{flex-wrap:nowrap;overflow-x:auto}.pg-tabs a{white-space:nowrap;flex:none;padding:9px 12px}#side:not(.open)>*:not(.sb-brand):not(.sb-mk){display:none}.pg-head{padding-top:16px}body.shell .panel{padding:16px}}
+#rpsMsg,#rpsWkMsg{overflow-wrap:anywhere}
+body:not(.help) .v4-help,body:not(.help) .page>.guide,body:not(.help) #pgDesc,body:not(.help) #rkCols{display:none!important}
+.pg-head{position:relative}body.shell #v4Help{position:absolute;top:18px;right:clamp(18px,3vw,40px);min-height:34px;font-size:13px;color:var(--s-mut)}body.shell .pg-head h1{padding-right:150px}
+body.shell .guide>summary{list-style:none;pointer-events:none}body.shell .guide>summary::-webkit-details-marker{display:none}
+.sb-foot~*,.sb-foot+.sb-foot{border-top:0}#side>.sb-foot{display:none}
+body:not(.help) #headline{display:none}
