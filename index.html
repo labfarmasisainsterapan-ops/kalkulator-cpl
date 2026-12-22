@@ -125,12 +125,12 @@
   <div class="panel">
    <h3 style="margin-top:0">Impor nilai dari template Excel</h3>
    <ol class="note steps-n">
-    <li>Unduh template. Kolomnya otomatis mengikuti Sub-CPMK, komponen, dan nomor butir di tab Bobot.</li>
+    <li>Unduh template. Kolomnya otomatis mengikuti Sub-CPMK, komponen, dan nomor butir di halaman Komponen penilaian.</li>
     <li>Isi sheet "Nilai" (dan sheet "Identitas" bila perlu), lalu simpan.</li>
     <li>Impor file itu di sini. Rekap langsung dihitung.</li>
    </ol>
    <div class="row"><button class="pri" id="tplBtn">Unduh template Excel</button><label class="filebtn">Impor file Excel<input type="file" id="impFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div>
-   <p class="note" id="impMsg">Bila pengaturan di tab Bobot diubah, unduh template baru agar judul kolomnya cocok.</p>
+   <p class="note" id="impMsg">Unduh ulang template bila komponen penilaian berubah.</p>
    <h3>Cetak rekapitulasi</h3>
    <p class="note">Format mengikuti contoh rekap prodi (kop, bagian A–J, lampiran): identitas, pemetaan, contoh perhitungan, nilai per mahasiswa, ketercapaian, distribusi, analisis, rekomendasi, kesimpulan, dan pengesahan. Isi analisis di bagian "Isi laporan rekapitulasi".</p>
    <label style="display:block;font-size:14px;font-weight:600;margin-bottom:8px">Format laporan<select id="repFmt"><option value="lengkap">Lengkap: Sub-CPMK, CPMK, CPL (A–J + lampiran, A4)</option><option value="awal">Sesuai template awal prodi: tingkat CPMK (A–J, Letter)</option></select></label>
@@ -183,7 +183,7 @@
  <div class="hero">
   <div>
    <h2 id="rpsHead">RPS</h2>
-   <p class="note">Format mengikuti RPS prodi (sampul visi-misi, peta capaian, identitas dan CP, rencana mingguan, rencana asesmen, kriteria, kisi-kisi, rubrik). CPL, CPMK, Sub-CPMK, bobot, jumlah pertemuan, dan butir soal diambil dari tab Bobot; di sini diisi uraian dan rencana pembelajarannya. Memuat contoh di tab Bobot juga memuat contoh RPS-nya.</p>
+   <p class="note">Format mengikuti RPS prodi (sampul visi-misi, peta capaian, identitas dan CP, rencana mingguan, rencana asesmen, kriteria, kisi-kisi, rubrik). CPL, CPMK, Sub-CPMK, bobot, jumlah pertemuan, dan butir soal diambil dari halaman Komponen penilaian; di sini diisi uraian dan rencana pembelajarannya.</p>
    <div class="row"><button class="pri" id="rpsDocx">Unduh RPS Word (.docx)</button><button id="rpsPdf">Unduh RPS PDF</button><button id="rpsTpl">Unduh template Excel RPS</button><button id="rpsObe">Unduh data pengisian OBE (Excel)</button><label class="filebtn">Impor Excel RPS<input type="file" id="rpsImp" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div>
    <p class="note" id="rpsMsg"></p>
   </div>
@@ -202,13 +202,13 @@
   <div class="panel"><h3 style="margin-top:0">B. Kop, visi, dan misi (halaman sampul)</h3><div class="rg" id="rpsVm"></div></div>
  </div>
  <div class="panel"><h3 style="margin-top:0">C. Capaian pembelajaran</h3>
-  <p class="note">Kode dan pemetaan diubah di tab Bobot. Jenjang ditulis seperti C2, atau C3, P3; label ini dicetak di RPS dan dipakai pemeriksaan kata kerja.</p>
+  <p class="note">Kode dan pemetaan diubah di halaman Komponen penilaian. Jenjang ditulis seperti C2, atau C3, P3; label ini dicetak di RPS dan dipakai pemeriksaan kata kerja.</p>
   <div class="grid2"><div><h3>CPL yang dibebankan</h3><div class="scroll"><table><tbody id="rpsCpl"></tbody></table></div></div><div><h3>CPMK</h3><div class="scroll"><table><tbody id="rpsCpmk"></tbody></table></div></div></div>
   <h3>Sub-CPMK</h3><div class="scroll"><table><thead><tr><th>Kode</th><th>Uraian</th><th>Jenjang</th></tr></thead><tbody id="rpsSub"></tbody></table></div></div>
  <div class="panel"><h3 style="margin-top:0">D. Deskripsi, bahan kajian, pustaka, media</h3><div class="rg2" id="rpsDesk"></div></div>
  <div class="panel"><h3 style="margin-top:0">E. Rencana pembelajaran mingguan</h3>
-  <p class="note">Kolom bobot terisi otomatis dari tab Bobot. "Susun minggu dari tab Bobot" mengatur ulang urutan dan jumlah minggu sesuai kolom Pertemuan dan bagian UTS; isi minggu yang sudah ada dipertahankan menurut Sub-CPMK-nya.</p>
-  <div class="row" style="margin-bottom:10px"><button id="rpsSkel">Susun minggu dari tab Bobot</button><button id="rpsAddW">+ Minggu</button></div>
+  <p class="note">Kolom bobot terisi otomatis dari halaman Komponen penilaian. "Susun minggu dari halaman Komponen penilaian" mengatur ulang urutan dan jumlah minggu sesuai kolom Pertemuan dan bagian UTS; isi minggu yang sudah ada dipertahankan menurut Sub-CPMK-nya.</p>
+  <div class="row" style="margin-bottom:10px"><button id="rpsSkel">Susun minggu dari halaman Komponen penilaian</button><button id="rpsAddW">+ Minggu</button></div>
   <div id="rpsWeeks" class="wks2"></div></div>
  <div class="panel" id="rpsWaktuBox"><h3 style="margin-top:0">E2. Waktu per Sub-CPMK (padanan tab Capaian di sistem OBE)</h3>
  <p class="note">Sistem mengunci jumlah menit tiap Sub-CPMK pada kolom <b>Waktu</b> (tab Capaian → Atur SCPMK). Isi "Waktu di OBE" sama dengan di sistem, lalu pastikan Selisih = 0. Menit mingguan dibaca dari estimasi waktu di rencana mingguan; "Menit UTS/UAS" = menit aktivitas Sub-CPMK itu di minggu ujian (Tes Tertulis + belajar mandiri persiapan). Acuan = sks Sub-CPMK × 45 jam.</p>
@@ -218,7 +218,7 @@
 <div class="panel" id="rpsBobotObeBox"><h3 style="margin-top:0">E3. Bobot penilaian untuk sistem OBE (persen di dalam tiap Sub-CPMK)</h3>
  <p class="note">Angka di "Rincian Penilaian" sistem adalah <b>persen di dalam Sub-CPMK</b> (jumlah per Sub-CPMK = 100). Sistem lalu mengalikannya dengan porsi sks Sub-CPMK. Ketik angka tebal pada tabel di bawah; baris terakhir tiap Sub-CPMK sudah menampung sisa pembulatan.</p>
  <div id="rpsBobotObe"></div></div>
-<div class="panel" id="rpsKisiBox"><h3 style="margin-top:0">F. Kisi-kisi soal UTS dan UAS</h3><p class="note">Jumlah dan nomor butir dari tab Bobot; isi bentuk soal.</p>
+<div class="panel" id="rpsKisiBox"><h3 style="margin-top:0">F. Kisi-kisi soal UTS dan UAS</h3><p class="note">Jumlah dan nomor butir dari halaman Komponen penilaian; isi bentuk soal.</p>
   <div class="scroll"><table><thead><tr><th>Ujian</th><th>Sub-CPMK</th><th class="n">Butir</th><th>Bentuk soal</th></tr></thead><tbody id="rpsKisi"></tbody></table></div><div id="rpsKisiNote" class="rg"></div></div>
  <div class="panel"><h3 style="margin-top:0">G. Kriteria ketercapaian dan ketentuan penilaian</h3><div class="rg" id="rpsKrit"></div>
   <h3>Ketentuan tambahan</h3><div id="rpsExtra"></div><div class="row" style="margin-top:8px"><button id="rpsAddX">+ Ketentuan</button></div></div>
