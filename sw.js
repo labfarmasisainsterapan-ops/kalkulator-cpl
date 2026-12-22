@@ -1,7 +1,7 @@
 /* Service worker Kalkulator CPL – menyimpan aplikasi di perangkat agar bisa dibuka tanpa internet.
  * Nilai mahasiswa TIDAK lewat sini; data tetap di IndexedDB perangkat. */
 'use strict';
-const VERSION = '3.15-analisis';
+const VERSION = '3.16-saranbk';
 const CACHE = 'kalkcpl-' + VERSION;
 const ASSETS = [
  "./",
