@@ -3488,9 +3488,16 @@ const abUji=()=>st.mode==='praktikum'?['UAP']:['UTS','UAS'];
 function abKomp(){const p=(st.proses||[]).map(x=>String(x.nama||'').trim()).filter(Boolean);return[...p,...abUji()]}
 /* Bobot hasil hitung aplikasi dalam bentuk {kode:{komponen:%}} */
 function abFromR(R2){const v={};R2.rows.forEach(r=>{const o=v[r.kode]={};R2.proses.forEach((p,k)=>o[p.nama]=abR2(+r.comps[k].tot||0));if(R2.prak)o.UAP=abR2(+r.uj||0);else{o.UTS=abR2(+r.uts||0);o.UAS=abR2(+r.uas||0)}});return v}
+/* Tanda pengaturan penilaian: bila berubah di halaman lain, angka dari Word sudah tidak berlaku */
+const abTanda=()=>JSON.stringify([st.mode,st.metode,st.ujTetap,st.step,(st.proses||[]).map(p=>[p.nama,abNum(p.porsi)]),abSubs().map(s=>[s.kode,s.cpmk,s.pakai||'',s.man||''])]);
+const abApl=a=>a.src==='hitungan aplikasi';
+function abBasi(a){if(abApl(a))return false;if(a.sig)return a.sig!==abTanda();
+  const S=k=>Object.values(a.v).reduce((x,o)=>x+abNum(o[k]),0),k1=Object.keys(a.v).sort().join('|'),k2=abSubs().map(s=>s.kode).sort().join('|');if(k1!==k2)return true;
+  if(st.mode!=='praktikum'&&(st.metode!=='tetap'||Math.abs(abNum((st.ujTetap||{}).uts)-S('UTS'))>1||Math.abs(abNum((st.ujTetap||{}).uas)-S('UAS'))>1))return true;return(st.proses||[]).some(p=>Math.abs(abNum(p.porsi)-S(p.nama))>1)}
 function abState(){let a=st.ab;if(!a||typeof a!=='object')a=st.ab={};
   if(!a.v||typeof a.v!=='object'||!Array.isArray(a.c)){a.v=abFromR(calc(st));a.c=abKomp();a.src='hitungan aplikasi'}
-  if(a.src==='hitungan aplikasi'){a.v=abFromR(calc(st));a.c=abKomp()}
+  if(abBasi(a)){a.src='hitungan aplikasi';abMsg='Penilaian sudah Anda ubah di aplikasi, jadi yang dianalisis sekarang hitungan aplikasi, bukan lagi file Word.'}
+  if(abApl(a)){a.v=abFromR(calc(st));a.c=abKomp();a.catat=[];a.mnt=null;a.sig=''}else if(!a.sig)a.sig=abTanda();
   if(!a.cara)a.cara='baris';if(!a.uj)a.uj='tes';return a}
 /* Coba perubahan tanpa mengubah data mata kuliah: st diganti salinan lalu dikembalikan */
 function abCoba(ubah){const asli=st;st={...asli,cpmk:structuredClone(asli.cpmk),subs:structuredClone(asli.subs)};try{ubah(st);subSync();const D=subObeData();return{D,subs:st.subs,cpmk:st.cpmk}}finally{st=asli}}
@@ -3524,7 +3531,7 @@ function abAltBK(){const cs=(st.cpmk||[]).filter(c=>c.kode);if(!cs.length)return
 
 /* ---- Temuan ---- */
 function abCek(a){const F=[],add=(lvl,t,m,fix)=>F.push({lvl,t,m,fix});const T=abTarget(),S=abSubs();const row=k=>a.c.reduce((x,c)=>x+abNum((a.v[k]||{})[c]),0);const tot=abR2(S.reduce((x,s)=>x+row(s.kode),0));
-  (a.catat||[]).forEach(t=>add('bad','Periksa tabel RPS',t+'.',''));const kosong=S.filter(s=>!(abNum(s.sks)>0)).map(s=>s.kode);if(kosong.length)add('bad','sks belum lengkap',!(abNum(st.id.sks)>0)?'Isi sks mata kuliah di bagian 2.':(st.cpmk||[]).some(c=>c.kode&&!(abNum(c.sks)>0))?'Isi bobot BK tiap CPMK di bagian 2, atau tekan Sarankan bobot BK.':`Isi % Atur SCPMK untuk ${kosong.join(', ')}.`,(abNum(st.id.sks)>0?'':'Isi sks mata kuliah. ')+'Isi bobot BK tiap CPMK dan % Atur SCPMK di bagian 2, sama dengan sistem OBE.');
+  (a.catat||[]).forEach(t=>add('bad','Periksa tabel RPS',t+'.',''));if(abApl(a)){const no=S.map(z=>abSub(z.kode)).filter(x=>x!=null),hl=[];for(let q=1;q<Math.max(0,...no);q++)if(!no.includes(q))hl.push(q);if(hl.length)add('bad','Nomor Sub-CPMK terlewat',`Sub-CPMK ${hl.join(', ')} tidak ada di mata kuliah ini.`,'Tambahkan di halaman CPMK dan Sub-CPMK.')}const kosong=S.filter(s=>!(abNum(s.sks)>0)).map(s=>s.kode);if(kosong.length)add('bad','sks belum lengkap',!(abNum(st.id.sks)>0)?'Isi sks mata kuliah di bagian 2.':(st.cpmk||[]).some(c=>c.kode&&!(abNum(c.sks)>0))?'Isi bobot BK tiap CPMK di bagian 2, atau tekan Sarankan bobot BK.':`Isi % Atur SCPMK untuk ${kosong.join(', ')}.`,(abNum(st.id.sks)>0?'':'Isi sks mata kuliah. ')+'Isi bobot BK tiap CPMK dan % Atur SCPMK di bagian 2, sama dengan sistem OBE.');
   if(Math.abs(tot-100)>0.01)add('bad','Total bobot bukan 100%',`Jumlah bobot yang dimasukkan ${abF(tot)}%.`,`${tot>100?'Kurangi':'Tambah'} ${abF(Math.abs(100-tot))}% atau pakai rekomendasi di bawah.`);else add('ok','Total bobot','100%.');
   const beda=S.filter(s=>abNum(s.sks)>0&&Math.abs(row(s.kode)-T[s.kode])>0.05);
   if(beda.length)add('bad','Bobot Sub-CPMK tidak sama dengan sks OBE',`${beda.length} dari ${S.length} Sub-CPMK berbeda. Selisih terbesar: `+[...beda].sort((x,y)=>Math.abs(row(y.kode)-T[y.kode])-Math.abs(row(x.kode)-T[x.kode])).slice(0,3).map(s=>`${s.kode} (RPS ${abF(row(s.kode))}%, OBE ${abF(T[s.kode])}%)`).join('; ')+'.','Sistem OBE menghitung bobot dari sks, jadi angka RPS tidak akan tampil di sana. Pakai rekomendasi A, atau ubah % Atur SCPMK (rekomendasi B).');else if(!kosong.length)add('ok','Bobot Sub-CPMK','Sama dengan sks OBE.');
@@ -3561,7 +3568,7 @@ async function abDocx(file){await loadJS('lib/jszip.min.js');const z=await JSZip
   if(!best)throw new Error('tabel rencana asesmen per Sub-CPMK tidak ditemukan di file ini.');{const ns=Object.keys(best.v).map(Number).sort((a,b)=>a-b),per={};if(mg.some(x=>x.s!=null))mg.forEach(x=>{if(x.s!=null)per[x.s]=(per[x.s]||0)+x.n});else if(mg.length===ns.length)mg.forEach((x,i)=>per[ns[i]]=x.n);ns.forEach(n=>{if(!best.info[n].pt&&per[n])best.info[n].pt=per[n]})}best.mnt=mnt.length?{lo:Math.min(...mnt),hi:Math.max(...mnt)}:null;
   const all=T.flat().map(r=>r.map(x=>x.replace(/\s+/g,' ').trim()));const i=all.findIndex(r=>/^MATA KULIAH/i.test(r[0]||'')&&r.some(x=>/^kode$/i.test(x)));if(i>=0&&all[i+1]){const h=all[i],d=all[i+1],g=re=>{const j=h.findIndex(x=>re.test(x));return j>=0?d[j]||'':''};best.id={mk:d[0],kode:g(/^kode$/i),sks:(g(/sks/i).match(/\d+/)||[''])[0],smt:g(/^semester$/i),prak:/P\s*=\s*\d/i.test(g(/sks/i))&&!/T\s*=\s*\d/i.test(g(/sks/i))}}return best}
 function abPakai(p,src){const a=abState(),S=abSubs();const map={};S.forEach(s=>{const n=abSub(s.kode);if(n!=null)map[n]=s.kode});const ada=Object.keys(p.v).filter(n=>map[n]),lebih=Object.keys(p.v).filter(n=>!map[n]),kurang=Object.keys(map).filter(n=>!p.v[n]);
-  const kd=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');const lain=!!(p.id&&kd(p.id.kode)&&kd(st.id.kode)&&kd(p.id.kode)!==kd(st.id.kode));if(lebih.length||kurang.length||lain)return{ok:false,lain};a.v=Object.fromEntries(ada.map(n=>[map[n],p.v[n]]));a.c=p.c;a.src=src;a.mnt=p.mnt||null;a.catat=p.catat||[];save();return{ok:true}}
+  const kd=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');const lain=!!(p.id&&kd(p.id.kode)&&kd(st.id.kode)&&kd(p.id.kode)!==kd(st.id.kode));if(lebih.length||kurang.length||lain)return{ok:false,lain};a.v=Object.fromEntries(ada.map(n=>[map[n],p.v[n]]));a.c=p.c;a.src=src;a.mnt=p.mnt||null;a.catat=p.catat||[];a.sig=abTanda();save();return{ok:true}}
 function abStruktur(o,p,nama){const id=p.id||{};const pr=p.c.includes('UAP')||!!id.prak;o.mode=pr?'praktikum':'teori';const ns=Object.keys(p.v).map(Number).sort((a,b)=>a-b);const cp=[...new Set(ns.map(n=>p.info[n].cpmk||'CPMK 1'))].sort((a,b)=>a.localeCompare(b,'id',{numeric:true}));const lama=o.cpmk||[],lsub=o.subs||[];
   o.cpmk=cp.map(k=>{const l=lama.find(c=>c.kode===k);return l?{...l}:{kode:k,cpl:(ns.map(n=>p.info[n]).find(i=>(i.cpmk||'CPMK 1')===k&&i.cpl)||{}).cpl||'',kbk:'',kel:'',ked:'',bk:'',uraian:''}});
   /* Satu CPMK: seluruh sks milik CPMK itu, jadi bobot BK pasti sama dengan totalnya */
@@ -3579,7 +3586,7 @@ let abBk=null,abUndo=null,abMsg='',abTunggu=null;
 function abTerap(v,c,tetap){abSimpan();
   if(tetap){st.metode='tetap';st.step='0.5';st.ujTetap={uts:tetap.uts,uas:tetap.uas};st.proses=tetap.proses.map(x=>({...x}));st.subs.forEach(s=>{s.pakai='';delete s.man})}
   else{const pr=c.filter(k=>!abIsUj(k));st.metode='manual';st.step='0.5';st.proses=pr.map(k=>({nama:k,porsi:abR2(abSubs().reduce((x,s)=>x+abNum((v[s.kode]||{})[k]),0))}));st.subs.forEach(s=>{const o=v[s.kode];if(!o)return;s.pakai='';s.man=Object.fromEntries(c.filter(k=>k!=='UAP').map(k=>[k,abNum(o[k])]))})}
-  st.ab.src='hitungan aplikasi';save();renderAll();abMsg='Rekomendasi diterapkan ke mata kuliah ini. Halaman Komponen penilaian, RPS, dan Isian sistem OBE sudah mengikuti.';abPage()}
+  st.ab.src='hitungan aplikasi';save();renderAll();abMsg='<span class="ok">✓ Rekomendasi diterapkan di aplikasi.</span> File Word lama tidak ikut berubah; unduh yang baru dari halaman RPS.';abPage()}
 /* Saran bobot BK: menyeimbangkan sks dengan jumlah pertemuan, hanya usulan */
 let abBkS=null;
 function abSimpan(){abUndo={id:lib.active,d:structuredClone({proses:st.proses,metode:st.metode,ujTetap:st.ujTetap,step:st.step,subs:st.subs,cpmk:st.cpmk,ab:st.ab})}}
@@ -3611,7 +3618,7 @@ function abPage(){const h=xHost('analisis');if(!h)return;const a=abState(),X=abC
    <div class="grid2"><div class="scroll"><table class="wktb"><thead><tr><th>CPMK</th><th class="n">Bobot BK</th><th class="n">sks</th></tr></thead><tbody>${(st.cpmk||[]).map((c,i)=>`<tr><td>${esc(c.kode)}</td><td class="n"><input class="wkin" inputmode="decimal" data-abk="${i}" value="${esc(c.bk??'')}" aria-label="Bobot BK ${esc(c.kode)}"></td><td class="n">${abNum(c.sks)?abF(abNum(c.sks)):'–'}</td></tr>`).join('')}</tbody></table></div>
    <div class="scroll"><table class="wktb"><thead><tr><th>Sub-CPMK</th><th class="n">% Atur SCPMK</th><th class="n">Pertemuan</th><th class="n">sks</th></tr></thead><tbody>${(st.subs||[]).map((s,i)=>`<tr><td>${esc(s.kode)}</td><td class="n"><input class="wkin" inputmode="numeric" data-abs="${i}" value="${esc(s.scp??'')}" aria-label="Persen Atur SCPMK ${esc(s.kode)}"></td><td class="n">${abF(abNum(s.pert))}</td><td class="n">${abNum(s.sks)?abF(abNum(s.sks)):'–'}</td></tr>`).join('')}</tbody></table></div></div>
   ${abBkHtml(bkOn,macet,X)}</div>
-  <div class="panel"><h3 style="margin-top:0">3. Hasil analisis</h3><p><b class="${nb?'bad':'ok'}">${nb?`${nb} harus diperbaiki`:'Siap dimasukkan ke OBE'}</b>${nw?` · ${nw} perlu ditinjau`:''}</p>
+  <div class="panel"><h3 style="margin-top:0">3. Hasil analisis</h3><p class="note" style="margin:0 0 4px">Yang dianalisis: <b>${abApl(a)?'hitungan aplikasi':'RPS '+esc(a.src||'')}</b></p><p><b class="${nb?'bad':'ok'}">${nb?`${nb} harus diperbaiki`:'Siap dimasukkan ke OBE'}</b>${nw?` · ${nw} perlu ditinjau`:''}</p>
    <ul class="ab-l">${X.F.sort((p,q)=>urut[p.lvl]-urut[q.lvl]).map(f=>`<li class="ab-${f.lvl}"><span class="ab-t">${f.lvl==='bad'?'Perbaiki':f.lvl==='warn'?'Tinjau':'Sesuai'}</span><div><b>${esc(f.t)}.</b> ${esc(f.m)}${f.fix?`<div class="note">${esc(f.fix)}</div>`:''}</div></li>`).join('')}</ul></div>
   <div class="panel"><h3 style="margin-top:0">4. Rekomendasi</h3>${!siap?'<p class="note">Lengkapi bagian 2 dulu agar rekomendasi bisa dihitung.</p>':`
    <h4 style="margin:6px 0">A. Sesuaikan bobot RPS dengan sks OBE</h4>
